@@ -30,17 +30,21 @@ function cleanTextForSpeech(text) {
     .trim();
 }
 
-function splitForTts(text, maxLen = 2400) {
-  if (text.length <= maxLen) return [text];
+function splitForTts(text, maxLen = 2400, firstMaxLen = maxLen) {
+  if (text.length <= firstMaxLen) return [text];
   const parts = [];
   let remaining = text;
-  while (remaining.length > maxLen) {
-    let splitIdx = remaining.lastIndexOf('. ', maxLen);
-    if (splitIdx < maxLen * 0.4) splitIdx = remaining.lastIndexOf(' ', maxLen);
-    if (splitIdx <= 0) splitIdx = maxLen;
+  let limit = firstMaxLen;
+  while (remaining.length > limit) {
+    let splitIdx = remaining.lastIndexOf('. ', limit);
+    if (splitIdx < limit * 0.35) splitIdx = remaining.lastIndexOf('? ', limit);
+    if (splitIdx < limit * 0.35) splitIdx = remaining.lastIndexOf('! ', limit);
+    if (splitIdx < limit * 0.35) splitIdx = remaining.lastIndexOf(' ', limit);
+    if (splitIdx <= 0) splitIdx = limit;
     else splitIdx += 1;
     parts.push(remaining.slice(0, splitIdx).trim());
     remaining = remaining.slice(splitIdx).trim();
+    limit = maxLen;
   }
   if (remaining) parts.push(remaining);
   return parts;
@@ -111,5 +115,6 @@ module.exports = {
   AUDIO_DIR,
   INDIAN_VOICES,
   synthesizeToFile,
-  cleanTextForSpeech
+  cleanTextForSpeech,
+  splitForTts
 };

@@ -7,7 +7,7 @@ const multer = require('multer');
 const { WebSocketServer } = require('ws');
 
 const { loadConfig, saveConfig, toPublicConfig } = require('./services/config');
-const { AUDIO_DIR, INDIAN_VOICES, synthesizeToFile } = require('./services/tts');
+const { AUDIO_DIR, INDIAN_VOICES, synthesizeToFile, cleanTextForSpeech, splitForTts } = require('./services/tts');
 const { explainScreenImage, explainPdfChunk, askFollowUp, testApiKey } = require('./services/gemini');
 const { extractPdfPages } = require('./services/pdf');
 
@@ -46,6 +46,7 @@ const wss = new WebSocketServer({ server });
 let hotkeyProc = null;
 let trayProc = null;
 let nativeAudioProc = null;
+let nativePlayToken = 0;
 let hotkeyStatus = 'stopped';
 let isCapturingScreen = false;
 let lastScreenCommand = '';
@@ -64,6 +65,7 @@ function playBeep(freq = 784, durationMs = 75) {
 }
 
 function stopNativeAudio() {
+  nativePlayToken++;
   if (!nativeAudioProc) return false;
   try {
     nativeAudioProc.kill();
@@ -73,22 +75,57 @@ function stopNativeAudio() {
   return true;
 }
 
-function playNativeAudio(mp3FileName) {
+function playSingleMp3Promise(mp3FileName) {
+  return new Promise((resolve) => {
+    const fullPath = path.join(AUDIO_DIR, mp3FileName);
+    const proc = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', PLAY_AUDIO_SCRIPT, '-AudioPath', fullPath],
+      { windowsHide: true }
+    );
+    nativeAudioProc = proc;
+    proc.on('exit', () => {
+      if (nativeAudioProc === proc) nativeAudioProc = null;
+      resolve();
+    });
+    proc.on('error', () => {
+      if (nativeAudioProc === proc) nativeAudioProc = null;
+      resolve();
+    });
+  });
+}
+
+async function playTextStreamingNatively(rawText, ttsOpts) {
   stopNativeAudio();
-  const fullPath = path.join(AUDIO_DIR, mp3FileName);
+  const token = ++nativePlayToken;
+  const cleaned = cleanTextForSpeech(rawText);
+  if (!cleaned) return null;
+
+  const chunks = splitForTts(cleaned, 900, 260);
+  const firstAudio = await synthesizeToFile(chunks[0], ttsOpts);
+  if (token !== nativePlayToken) return firstAudio;
+
+  writeLog(`First speech chunk ready (${firstAudio.fileName}, ${chunks.length} total chunks)`);
   setStatus('speaking', 'Speaking on PC...');
-  nativeAudioProc = spawn(
-    'powershell.exe',
-    ['-NoProfile', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', PLAY_AUDIO_SCRIPT, '-AudioPath', fullPath],
-    { windowsHide: true }
-  );
-  nativeAudioProc.on('exit', () => {
-    nativeAudioProc = null;
-    setStatus('idle', 'Ready');
-  });
-  nativeAudioProc.on('error', () => {
-    nativeAudioProc = null;
-  });
+
+  // Run remaining synthesis + playback sequentially in background while first chunk speaks
+  (async () => {
+    const synthPromises = chunks.slice(1).map(c => synthesizeToFile(c, ttsOpts).catch(() => null));
+    await playSingleMp3Promise(firstAudio.fileName);
+
+    for (const p of synthPromises) {
+      if (token !== nativePlayToken) break;
+      const nextAudio = await p;
+      if (!nextAudio || token !== nativePlayToken) break;
+      await playSingleMp3Promise(nextAudio.fileName);
+    }
+
+    if (token === nativePlayToken) {
+      setStatus('idle', 'Ready');
+    }
+  })().catch((err) => writeLog('Native playback queue error: ' + err.message));
+
+  return firstAudio;
 }
 
 function broadcast(payload) {
@@ -239,11 +276,22 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
     writeLog(`Gemini explanation ready (${explanation.length} chars)`);
 
     setStatus('synthesizing', 'Generating Indian English voice...');
-    const audio = await synthesizeToFile(explanation, {
-      voice: cfg.voice,
-      rate: cfg.speechRate
-    });
-    writeLog(`TTS audio ready (${audio.fileName})`);
+    let audioUrl = '';
+    if (playNatively) {
+      const firstAudio = await playTextStreamingNatively(explanation, {
+        voice: cfg.voice,
+        rate: cfg.speechRate
+      });
+      audioUrl = firstAudio?.url || '';
+      writeLog(`Streaming native playback started (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
+    } else {
+      const audio = await synthesizeToFile(explanation, {
+        voice: cfg.voice,
+        rate: cfg.speechRate
+      });
+      audioUrl = audio.url;
+      writeLog(`TTS audio ready (${audio.fileName})`);
+    }
 
     const elapsedMs = Date.now() - startedAt;
     const item = {
@@ -252,13 +300,11 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
       title: `Screen Capture (${new Date().toLocaleTimeString()})`,
       subtitle: `${resolution || 'Screen'} • Ready in ${(elapsedMs / 1000).toFixed(1)}s`,
       text: explanation,
-      audioUrl: audio.url,
+      audioUrl,
       createdAt: Date.now()
     };
 
-    if (playNatively) {
-      playNativeAudio(audio.fileName);
-    } else {
+    if (!playNatively) {
       setStatus('idle', `Ready in ${(elapsedMs / 1000).toFixed(1)}s`);
     }
     broadcast({ type: 'play_item', item, playedNatively: playNatively });
