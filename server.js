@@ -132,7 +132,11 @@ function startHotkeyListener() {
       const msg = line.trim();
       if (msg === 'LISTENING') {
         hotkeyStatus = 'listening';
+        writeLog('Hotkey listener active (mode=' + mode + ')');
+        playBeep(660, 60);
         broadcast({ type: 'hotkey_status', status: hotkeyStatus });
+      } else if (msg === 'SINGLE_SHIFT') {
+        writeLog('Single shift tap detected');
       } else if (msg === 'DOUBLE_SHIFT' || msg === 'DOUBLE_RSHIFT') {
         writeLog('Hotkey triggered: ' + msg);
         if (nativeAudioProc) {
@@ -220,7 +224,9 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
     }
 
     setStatus('capturing', 'Capturing screen...');
+    writeLog('Capturing screen...');
     const { base64, resolution } = await captureScreenPng();
+    writeLog(`Screen captured (${resolution}, ${base64.length} b64 chars)`);
 
     setStatus('thinking', 'Reading and simplifying screen content...');
     const explanation = await explainScreenImage({
@@ -230,12 +236,14 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
       style: cfg.style,
       customCommand
     });
+    writeLog(`Gemini explanation ready (${explanation.length} chars)`);
 
     setStatus('synthesizing', 'Generating Indian English voice...');
     const audio = await synthesizeToFile(explanation, {
       voice: cfg.voice,
       rate: cfg.speechRate
     });
+    writeLog(`TTS audio ready (${audio.fileName})`);
 
     const elapsedMs = Date.now() - startedAt;
     const item = {
