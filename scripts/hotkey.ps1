@@ -82,13 +82,13 @@ public class ShiftListener {
                         _downTick = now;
 
                         long gap = now - _firstTapUpTick;
-                        _secondTapCandidate = (_firstTapUpTick > 0 && gap >= 20 && gap <= 650);
+                        _secondTapCandidate = (_firstTapUpTick > 0 && gap >= 20 && gap <= 800);
                     }
                 } else if (msg == WM_KEYUP || msg == WM_SYSKEYUP) {
                     if (_isDown && kbd.vkCode == _downVk) {
                         _isDown = false;
                         long heldMs = now - _downTick;
-                        if (!_otherKeyPressed && heldMs >= 0 && heldMs <= 600) {
+                        if (!_otherKeyPressed && heldMs >= 0 && heldMs <= 700) {
                             if (_secondTapCandidate) {
                                 _firstTapUpTick = 0;
                                 _secondTapCandidate = false;

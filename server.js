@@ -47,6 +47,8 @@ let hotkeyProc = null;
 let trayProc = null;
 let nativeAudioProc = null;
 let nativePlayToken = 0;
+let isNativePlaying = false;
+let screenTriggerToken = 0;
 let hotkeyStatus = 'stopped';
 let isCapturingScreen = false;
 let lastScreenCommand = '';
@@ -66,13 +68,22 @@ function playBeep(freq = 784, durationMs = 75) {
 
 function stopNativeAudio() {
   nativePlayToken++;
-  if (!nativeAudioProc) return false;
-  try {
-    nativeAudioProc.kill();
-  } catch (_) {}
-  nativeAudioProc = null;
-  setStatus('idle', 'Stopped');
-  return true;
+  screenTriggerToken++;
+  const wasActive = isNativePlaying || Boolean(nativeAudioProc) || isCapturingScreen;
+  isNativePlaying = false;
+  isCapturingScreen = false;
+  if (nativeAudioProc) {
+    try {
+      nativeAudioProc.kill();
+    } catch (_) {}
+    nativeAudioProc = null;
+  }
+  broadcast({ type: 'force_stop' });
+  if (wasActive) {
+    setStatus('idle', 'Stopped');
+    writeLog('Playback/capture stopped');
+  }
+  return wasActive;
 }
 
 function playSingleMp3Promise(mp3FileName) {
@@ -96,34 +107,47 @@ function playSingleMp3Promise(mp3FileName) {
 }
 
 async function playTextStreamingNatively(rawText, ttsOpts) {
-  stopNativeAudio();
-  const token = ++nativePlayToken;
+  nativePlayToken++;
+  const token = nativePlayToken;
+  isNativePlaying = true;
   const cleaned = cleanTextForSpeech(rawText);
-  if (!cleaned) return null;
+  if (!cleaned) {
+    isNativePlaying = false;
+    return null;
+  }
 
   const chunks = splitForTts(cleaned, 900, 150);
   const firstAudio = await synthesizeToFile(chunks[0], ttsOpts);
-  if (token !== nativePlayToken) return firstAudio;
+  if (token !== nativePlayToken) {
+    isNativePlaying = false;
+    return firstAudio;
+  }
 
   writeLog(`First speech chunk ready (${firstAudio.fileName}, ${chunks.length} total chunks)`);
   setStatus('speaking', 'Speaking on PC...');
 
   // Run remaining synthesis + playback sequentially in background while first chunk speaks
   (async () => {
-    const synthPromises = chunks.slice(1).map(c => synthesizeToFile(c, ttsOpts).catch(() => null));
-    await playSingleMp3Promise(firstAudio.fileName);
+    try {
+      const synthPromises = chunks.slice(1).map(c => synthesizeToFile(c, ttsOpts).catch(() => null));
+      await playSingleMp3Promise(firstAudio.fileName);
 
-    for (const p of synthPromises) {
-      if (token !== nativePlayToken) break;
-      const nextAudio = await p;
-      if (!nextAudio || token !== nativePlayToken) break;
-      await playSingleMp3Promise(nextAudio.fileName);
+      for (const p of synthPromises) {
+        if (token !== nativePlayToken) break;
+        const nextAudio = await p;
+        if (!nextAudio || token !== nativePlayToken) break;
+        await playSingleMp3Promise(nextAudio.fileName);
+      }
+    } finally {
+      if (token === nativePlayToken) {
+        isNativePlaying = false;
+        setStatus('idle', 'Ready');
+      }
     }
-
-    if (token === nativePlayToken) {
-      setStatus('idle', 'Ready');
-    }
-  })().catch((err) => writeLog('Native playback queue error: ' + err.message));
+  })().catch((err) => {
+    isNativePlaying = false;
+    writeLog('Native playback queue error: ' + err.message);
+  });
 
   return firstAudio;
 }
@@ -176,9 +200,9 @@ function startHotkeyListener() {
         writeLog('Single shift tap detected');
       } else if (msg === 'DOUBLE_SHIFT' || msg === 'DOUBLE_RSHIFT') {
         writeLog('Hotkey triggered: ' + msg);
-        if (nativeAudioProc) {
+        if (isNativePlaying || nativeAudioProc || isCapturingScreen) {
           stopNativeAudio();
-          playBeep(440, 80);
+          playBeep(440, 90);
           continue;
         }
         playBeep(784, 75);
@@ -248,6 +272,7 @@ function captureScreenPng() {
 async function handleScreenTrigger(customCommand = '', { playNatively = false } = {}) {
   if (isCapturingScreen) return null;
   isCapturingScreen = true;
+  const myToken = ++screenTriggerToken;
   if (activeJob) {
     activeJob.cancelled = true;
     activeJob = null;
@@ -263,6 +288,7 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
     setStatus('capturing', 'Capturing screen...');
     writeLog('Capturing screen...');
     const { base64, resolution } = await captureScreenPng();
+    if (myToken !== screenTriggerToken) return null;
     writeLog(`Screen captured (${resolution}, ${base64.length} b64 chars)`);
 
     setStatus('thinking', 'Reading and simplifying screen content...');
@@ -273,6 +299,7 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
       style: cfg.style,
       customCommand
     });
+    if (myToken !== screenTriggerToken) return null;
     writeLog(`Gemini explanation ready (${explanation.length} chars)`);
 
     setStatus('synthesizing', 'Generating Indian English voice...');
@@ -282,6 +309,7 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
         voice: cfg.voice,
         rate: cfg.speechRate
       });
+      if (myToken !== screenTriggerToken) return null;
       audioUrl = firstAudio?.url || '';
       writeLog(`Streaming native playback started (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
     } else {
@@ -310,10 +338,14 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
     broadcast({ type: 'play_item', item, playedNatively: playNatively });
     return item;
   } catch (err) {
-    setStatus('error', err.message || 'Failed to read screen');
+    if (myToken === screenTriggerToken) {
+      setStatus('error', err.message || 'Failed to read screen');
+    }
     throw err;
   } finally {
-    isCapturingScreen = false;
+    if (myToken === screenTriggerToken) {
+      isCapturingScreen = false;
+    }
   }
 }
 

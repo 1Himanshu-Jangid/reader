@@ -498,6 +498,12 @@ function connectWs() {
       setStatusBadge(msg.phase, msg.message);
     } else if (msg.type === 'play_item') {
       playStandaloneItem(msg.item, { playedNatively: Boolean(msg.playedNatively) });
+    } else if (msg.type === 'force_stop') {
+      audioEl.pause();
+      audioEl.currentTime = 0;
+      state.activeJobId = null;
+      setStatusBadge('idle', 'Stopped');
+      updatePlayerControls();
     } else if (msg.type === 'pdf_chunk_ready') {
       if (msg.jobId !== state.activeJobId) return;
       state.playlist[msg.chunkIndex] = msg.item;
