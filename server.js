@@ -101,7 +101,7 @@ async function playTextStreamingNatively(rawText, ttsOpts) {
   const cleaned = cleanTextForSpeech(rawText);
   if (!cleaned) return null;
 
-  const chunks = splitForTts(cleaned, 900, 260);
+  const chunks = splitForTts(cleaned, 900, 150);
   const firstAudio = await synthesizeToFile(chunks[0], ttsOpts);
   if (token !== nativePlayToken) return firstAudio;
 
