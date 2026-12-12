@@ -5,7 +5,7 @@ const CONFIG_PATH = path.join(__dirname, '..', 'config.json');
 
 const DEFAULTS = {
   apiKey: '',
-  model: 'gemini-flash-latest',
+  model: 'gemini-3.5-flash-lite',
   voice: 'en-IN-NeerjaNeural',
   speechRate: '+5%',
   style: 'simple',
