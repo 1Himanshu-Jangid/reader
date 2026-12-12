@@ -1,8 +1,11 @@
 @echo off
 cd /d "%~dp0"
-echo Starting Sunoo - AI Screen & PDF Explainer...
-start "Sunoo Server" /min cmd /c "node server.js"
-timeout /t 2 /nobreak >nul
+
+powershell -NoProfile -Command "if (Get-NetTCPConnection -LocalPort 4789 -ErrorAction SilentlyContinue) { exit 0 } else { exit 1 }"
+if %errorlevel% neq 0 (
+  wscript.exe "%~dp0sunoo-silent.vbs"
+  timeout /t 2 /nobreak >nul
+)
 
 set "EDGE_PATH="
 if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" set "EDGE_PATH=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"

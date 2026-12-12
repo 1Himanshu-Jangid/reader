@@ -1,21 +1,28 @@
+param(
+    [string]$Mode = "any"
+)
+
 Add-Type -TypeDefinition @"
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 
-public class RShiftListener {
+public class ShiftListener {
     private const int WH_KEYBOARD_LL = 13;
     private const int WM_KEYDOWN = 0x0100;
     private const int WM_KEYUP = 0x0101;
     private const int WM_SYSKEYDOWN = 0x0104;
     private const int WM_SYSKEYUP = 0x0105;
-    private const int VK_RSHIFT = 0xA1;
+    private const uint VK_LSHIFT = 0xA0;
+    private const uint VK_RSHIFT = 0xA1;
 
     private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
     private static LowLevelKeyboardProc _proc = HookCallback;
     private static IntPtr _hookID = IntPtr.Zero;
 
+    private static bool _rightOnly = false;
     private static bool _isDown = false;
+    private static uint _downVk = 0;
     private static bool _otherKeyPressed = false;
     private static long _downTick = 0;
     private static long _lastTapTick = 0;
@@ -29,7 +36,8 @@ public class RShiftListener {
         public IntPtr dwExtraInfo;
     }
 
-    public static void Run() {
+    public static void Run(bool rightOnly) {
+        _rightOnly = rightOnly;
         _hookID = SetHook(_proc);
         Console.WriteLine("LISTENING");
         Console.Out.Flush();
@@ -39,6 +47,11 @@ public class RShiftListener {
             DispatchMessage(ref msg);
         }
         UnhookWindowsHookEx(_hookID);
+    }
+
+    private static bool IsTargetShift(uint vk) {
+        if (_rightOnly) return vk == VK_RSHIFT;
+        return vk == VK_LSHIFT || vk == VK_RSHIFT;
     }
 
     private static IntPtr SetHook(LowLevelKeyboardProc proc) {
@@ -54,22 +67,23 @@ public class RShiftListener {
             KBDLLHOOKSTRUCT kbd = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
             long now = Environment.TickCount & 0x7FFFFFFF;
 
-            if (kbd.vkCode == VK_RSHIFT) {
+            if (IsTargetShift(kbd.vkCode)) {
                 if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
                     if (!_isDown) {
                         _isDown = true;
+                        _downVk = kbd.vkCode;
                         _otherKeyPressed = false;
                         _downTick = now;
                     }
                 } else if (msg == WM_KEYUP || msg == WM_SYSKEYUP) {
-                    if (_isDown) {
+                    if (_isDown && kbd.vkCode == _downVk) {
                         _isDown = false;
                         long heldMs = now - _downTick;
                         if (!_otherKeyPressed && heldMs >= 0 && heldMs <= 380) {
                             long sinceLast = now - _lastTapTick;
                             if (_lastTapTick > 0 && sinceLast >= 40 && sinceLast <= 480) {
                                 _lastTapTick = 0;
-                                Console.WriteLine("DOUBLE_RSHIFT");
+                                Console.WriteLine("DOUBLE_SHIFT");
                                 Console.Out.Flush();
                             } else {
                                 _lastTapTick = now;
@@ -124,4 +138,5 @@ public class RShiftListener {
 }
 "@
 
-[RShiftListener]::Run()
+$rightOnly = ($Mode -eq "right")
+[ShiftListener]::Run($rightOnly)

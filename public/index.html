@@ -82,7 +82,7 @@
     <!-- Mode Tabs -->
     <div class="tabs">
       <button class="tab active" data-tab="pdfTab">📄 Full PDF (40+ Pages)</button>
-      <button class="tab" data-tab="screenTab">🖥️ Screen (R-Shift × 2)</button>
+      <button class="tab" data-tab="screenTab">🖥️ Screen (Shift × 2)</button>
     </div>
 
     <!-- PDF Tab -->
@@ -128,11 +128,11 @@
     <section id="screenTab" class="card tab-panel">
       <div class="hotkey-hero">
         <div class="kbd-combo">
-          <kbd>Right Shift</kbd> <span>× 2</span>
+          <kbd>Shift</kbd> <span>× 2</span>
         </div>
         <p>
-          Keep any PDF, website, or slide open on your screen and press <strong>Right Shift twice quickly</strong>.
-          Sunoo captures what you see and starts explaining it in ~3 seconds.
+          Keep any PDF, website, or slide open on your screen and press <strong>Shift twice quickly</strong>.
+          Sunoo captures what you see and speaks directly from your PC—even if this window is closed. Press <strong>Shift × 2</strong> again to stop.
         </p>
       </div>
 
@@ -222,10 +222,20 @@
           </label>
         </div>
 
-        <label class="checkbox-inline">
-          <input id="hotkeyEnabledChk" type="checkbox" checked />
-          <span>Enable global <strong>Double Right-Shift</strong> shortcut</span>
-        </label>
+        <div class="grid-2">
+          <label class="field">
+            <span>Shortcut Key</span>
+            <select id="hotkeyModeSelect">
+              <option value="any">Any Shift × 2 (Left or Right)</option>
+              <option value="right">Right Shift × 2 only</option>
+            </select>
+          </label>
+
+          <label class="checkbox-inline" style="align-self: end; padding-bottom: 8px;">
+            <input id="hotkeyEnabledChk" type="checkbox" checked />
+            <span>Enable global shortcut</span>
+          </label>
+        </div>
       </div>
 
       <div class="modal-footer">

@@ -46,6 +46,7 @@ const modelSelect = document.getElementById('modelSelect');
 const voiceSelect = document.getElementById('voiceSelect');
 const speechRateSelect = document.getElementById('speechRateSelect');
 const pagesPerChunkSelect = document.getElementById('pagesPerChunkSelect');
+const hotkeyModeSelect = document.getElementById('hotkeyModeSelect');
 const hotkeyEnabledChk = document.getElementById('hotkeyEnabledChk');
 const saveSettingsBtn = document.getElementById('saveSettingsBtn');
 
@@ -98,7 +99,7 @@ function updateHotkeyPill(status) {
   hotkeyPill.className = 'pill';
   if (status === 'listening') {
     hotkeyPill.classList.add('pill-live');
-    hotkeyLabel.textContent = 'R-Shift × 2: Active';
+    hotkeyLabel.textContent = 'Shift × 2: Active';
   } else if (status === 'starting' || status === 'restarting') {
     hotkeyPill.classList.add('pill-warn');
     hotkeyLabel.textContent = 'Hotkey: Starting...';
@@ -145,13 +146,25 @@ function playItemAt(index) {
   }
 }
 
-function playStandaloneItem(item) {
+function playStandaloneItem(item, { playedNatively = false } = {}) {
   state.activeJobId = null;
   state.playlist = [item];
   if (item.source === 'screen') {
     state.screenHistory.unshift(item);
     state.screenHistory = state.screenHistory.slice(0, 10);
     renderHistory();
+  }
+  if (playedNatively) {
+    state.currentIndex = 0;
+    nowTitle.textContent = item.title;
+    nowSubtitle.textContent = `${item.subtitle || ''} • Speaking via Windows speaker`;
+    transcriptTextEl.textContent = item.text;
+    transcriptTextEl.classList.remove('muted');
+    audioEl.pause();
+    audioEl.src = item.audioUrl;
+    setStatusBadge('speaking', 'Speaking on PC');
+    updatePlayerControls();
+    return;
   }
   playItemAt(0);
 }
@@ -239,6 +252,7 @@ nextBtn.addEventListener('click', () => {
 stopBtn.addEventListener('click', async () => {
   audioEl.pause();
   audioEl.currentTime = 0;
+  await fetch('/api/audio/stop', { method: 'POST' }).catch(() => {});
   if (state.activeJobId) {
     state.activeJobId = null;
     await fetch('/api/pdf/stop', { method: 'POST' }).catch(() => {});
@@ -440,6 +454,7 @@ saveSettingsBtn.addEventListener('click', async () => {
     voice: voiceSelect.value,
     speechRate: speechRateSelect.value,
     pagesPerChunk: Number(pagesPerChunkSelect.value) || 2,
+    hotkeyMode: hotkeyModeSelect.value,
     hotkeyEnabled: hotkeyEnabledChk.checked
   };
   if (apiKeyInput.value.trim()) {
@@ -467,6 +482,7 @@ function applyConfig(cfg) {
   speechRateSelect.value = cfg.speechRate;
   pagesPerChunkSelect.value = String(cfg.pagesPerChunk || 2);
   pdfStyleSelect.value = cfg.style || 'simple';
+  hotkeyModeSelect.value = cfg.hotkeyMode || 'any';
   hotkeyEnabledChk.checked = cfg.hotkeyEnabled !== false;
 }
 
@@ -481,7 +497,7 @@ function connectWs() {
       if (msg.phase === 'capturing') playSoftChime();
       setStatusBadge(msg.phase, msg.message);
     } else if (msg.type === 'play_item') {
-      playStandaloneItem(msg.item);
+      playStandaloneItem(msg.item, { playedNatively: Boolean(msg.playedNatively) });
     } else if (msg.type === 'pdf_chunk_ready') {
       if (msg.jobId !== state.activeJobId) return;
       state.playlist[msg.chunkIndex] = msg.item;

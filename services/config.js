@@ -10,7 +10,8 @@ const DEFAULTS = {
   speechRate: '+5%',
   style: 'simple',
   pagesPerChunk: 2,
-  hotkeyEnabled: true
+  hotkeyEnabled: true,
+  hotkeyMode: 'any'
 };
 
 function loadConfig() {
@@ -55,7 +56,8 @@ function toPublicConfig(cfg) {
     speechRate: cfg.speechRate,
     style: cfg.style,
     pagesPerChunk: cfg.pagesPerChunk,
-    hotkeyEnabled: cfg.hotkeyEnabled
+    hotkeyEnabled: cfg.hotkeyEnabled,
+    hotkeyMode: cfg.hotkeyMode
   };
 }
 

@@ -17,6 +17,7 @@ const TEMP_DIR = path.join(__dirname, 'temp');
 const SCREEN_PATH = path.join(TEMP_DIR, 'screen.png');
 const HOTKEY_SCRIPT = path.join(__dirname, 'scripts', 'hotkey.ps1');
 const CAPTURE_SCRIPT = path.join(__dirname, 'scripts', 'capture.ps1');
+const PLAY_AUDIO_SCRIPT = path.join(__dirname, 'scripts', 'play-audio.ps1');
 
 if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
 
@@ -34,11 +35,51 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
 let hotkeyProc = null;
+let nativeAudioProc = null;
 let hotkeyStatus = 'stopped';
 let isCapturingScreen = false;
 let lastScreenCommand = '';
 let currentPdf = null;
 let activeJob = null;
+
+function playBeep(freq = 784, durationMs = 75) {
+  try {
+    const p = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-Command', `[console]::beep(${freq}, ${durationMs})`],
+      { windowsHide: true }
+    );
+    p.on('error', () => {});
+  } catch (_) {}
+}
+
+function stopNativeAudio() {
+  if (!nativeAudioProc) return false;
+  try {
+    nativeAudioProc.kill();
+  } catch (_) {}
+  nativeAudioProc = null;
+  setStatus('idle', 'Stopped');
+  return true;
+}
+
+function playNativeAudio(mp3FileName) {
+  stopNativeAudio();
+  const fullPath = path.join(AUDIO_DIR, mp3FileName);
+  setStatus('speaking', 'Speaking on PC...');
+  nativeAudioProc = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', PLAY_AUDIO_SCRIPT, '-AudioPath', fullPath],
+    { windowsHide: true }
+  );
+  nativeAudioProc.on('exit', () => {
+    nativeAudioProc = null;
+    setStatus('idle', 'Ready');
+  });
+  nativeAudioProc.on('error', () => {
+    nativeAudioProc = null;
+  });
+}
 
 function broadcast(payload) {
   const raw = JSON.stringify(payload);
@@ -65,9 +106,10 @@ function startHotkeyListener() {
   hotkeyStatus = 'starting';
   broadcast({ type: 'hotkey_status', status: hotkeyStatus });
 
+  const mode = cfg.hotkeyMode === 'right' ? 'right' : 'any';
   hotkeyProc = spawn(
     'powershell.exe',
-    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', HOTKEY_SCRIPT],
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', HOTKEY_SCRIPT, '-Mode', mode],
     { windowsHide: true }
   );
 
@@ -81,9 +123,16 @@ function startHotkeyListener() {
       if (msg === 'LISTENING') {
         hotkeyStatus = 'listening';
         broadcast({ type: 'hotkey_status', status: hotkeyStatus });
-      } else if (msg === 'DOUBLE_RSHIFT') {
-        handleScreenTrigger(lastScreenCommand).catch((err) => {
+      } else if (msg === 'DOUBLE_SHIFT' || msg === 'DOUBLE_RSHIFT') {
+        if (nativeAudioProc) {
+          stopNativeAudio();
+          playBeep(440, 80);
+          continue;
+        }
+        playBeep(784, 75);
+        handleScreenTrigger(lastScreenCommand, { playNatively: true }).catch((err) => {
           console.error('Screen trigger error:', err);
+          playBeep(300, 180);
           setStatus('error', err.message || 'Screen capture failed');
         });
       }
@@ -143,7 +192,7 @@ function captureScreenPng() {
   });
 }
 
-async function handleScreenTrigger(customCommand = '') {
+async function handleScreenTrigger(customCommand = '', { playNatively = false } = {}) {
   if (isCapturingScreen) return null;
   isCapturingScreen = true;
   if (activeJob) {
@@ -187,8 +236,12 @@ async function handleScreenTrigger(customCommand = '') {
       createdAt: Date.now()
     };
 
-    broadcast({ type: 'play_item', item });
-    setStatus('idle', `Ready in ${(elapsedMs / 1000).toFixed(1)}s`);
+    if (playNatively) {
+      playNativeAudio(audio.fileName);
+    } else {
+      setStatus('idle', `Ready in ${(elapsedMs / 1000).toFixed(1)}s`);
+    }
+    broadcast({ type: 'play_item', item, playedNatively: playNatively });
     return item;
   } catch (err) {
     setStatus('error', err.message || 'Failed to read screen');
@@ -311,14 +364,19 @@ app.get('/api/config', (req, res) => {
 app.post('/api/config', (req, res) => {
   const prev = loadConfig();
   const next = saveConfig(req.body || {});
-  if (prev.hotkeyEnabled !== next.hotkeyEnabled) {
+  if (prev.hotkeyEnabled !== next.hotkeyEnabled || prev.hotkeyMode !== next.hotkeyMode) {
+    stopHotkeyListener();
     if (next.hotkeyEnabled) startHotkeyListener();
-    else stopHotkeyListener();
   }
   res.json({
     config: toPublicConfig(next),
     hotkeyStatus
   });
+});
+
+app.post('/api/audio/stop', (req, res) => {
+  stopNativeAudio();
+  res.json({ ok: true });
 });
 
 app.post('/api/config/test', async (req, res) => {
@@ -493,10 +551,12 @@ server.listen(PORT, HOST, () => {
 });
 
 process.on('SIGINT', () => {
+  stopNativeAudio();
   stopHotkeyListener();
   process.exit(0);
 });
 process.on('SIGTERM', () => {
+  stopNativeAudio();
   stopHotkeyListener();
   process.exit(0);
 });
