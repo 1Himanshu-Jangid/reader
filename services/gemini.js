@@ -22,8 +22,8 @@ async function callGemini({ apiKey, model, parts, systemInstruction, maxOutputTo
   if (!apiKey) {
     throw new Error('Gemini API key is missing. Open Settings and paste your API key.');
   }
-  const safeModel = (model || 'gemini-2.5-flash').trim();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+  const safeModel = (model || 'gemini-flash-latest').trim();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:generateContent`;
 
   const body = {
     contents: [{ role: 'user', parts }],
@@ -40,7 +40,10 @@ async function callGemini({ apiKey, model, parts, systemInstruction, maxOutputTo
   for (let attempt = 0; attempt < 3; attempt++) {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-goog-api-key': apiKey.trim()
+      },
       body: JSON.stringify(body)
     });
 
