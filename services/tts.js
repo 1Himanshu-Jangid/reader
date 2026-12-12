@@ -1,0 +1,115 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
+
+const AUDIO_DIR = path.join(__dirname, '..', 'temp', 'audio');
+
+const INDIAN_VOICES = [
+  { id: 'en-IN-NeerjaNeural', label: 'Neerja (Indian English - Female)' },
+  { id: 'en-IN-PrabhatNeural', label: 'Prabhat (Indian English - Male)' }
+];
+
+function ensureAudioDir() {
+  if (!fs.existsSync(AUDIO_DIR)) {
+    fs.mkdirSync(AUDIO_DIR, { recursive: true });
+  }
+}
+
+function cleanTextForSpeech(text) {
+  return String(text || '')
+    .replace(/```[\s\S]*?```/g, ' code block omitted. ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\*([^*]+)\*/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*•]\s+/gm, '')
+    .replace(/https?:\/\/\S+/g, 'link')
+    .replace(/[_~|]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function splitForTts(text, maxLen = 2400) {
+  if (text.length <= maxLen) return [text];
+  const parts = [];
+  let remaining = text;
+  while (remaining.length > maxLen) {
+    let splitIdx = remaining.lastIndexOf('. ', maxLen);
+    if (splitIdx < maxLen * 0.4) splitIdx = remaining.lastIndexOf(' ', maxLen);
+    if (splitIdx <= 0) splitIdx = maxLen;
+    else splitIdx += 1;
+    parts.push(remaining.slice(0, splitIdx).trim());
+    remaining = remaining.slice(splitIdx).trim();
+  }
+  if (remaining) parts.push(remaining);
+  return parts;
+}
+
+async function synthesizeSegment(text, voice, rate) {
+  const tts = new MsEdgeTTS();
+  await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  const { audioStream } = tts.toStream(text, { rate: rate || '+0%' });
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    audioStream.on('data', (chunk) => chunks.push(chunk));
+    audioStream.on('end', () => {
+      try { tts.close(); } catch (_) {}
+      resolve(Buffer.concat(chunks));
+    });
+    audioStream.on('error', (err) => {
+      try { tts.close(); } catch (_) {}
+      reject(err);
+    });
+  });
+}
+
+async function synthesizeToFile(rawText, { voice = 'en-IN-NeerjaNeural', rate = '+5%' } = {}) {
+  ensureAudioDir();
+  const cleaned = cleanTextForSpeech(rawText);
+  if (!cleaned) {
+    throw new Error('Nothing to speak.');
+  }
+  const validVoice = INDIAN_VOICES.some(v => v.id === voice) ? voice : 'en-IN-NeerjaNeural';
+  const segments = splitForTts(cleaned);
+  const buffers = [];
+  for (const seg of segments) {
+    const buf = await synthesizeSegment(seg, validVoice, rate);
+    buffers.push(buf);
+  }
+  const fileName = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.mp3`;
+  const filePath = path.join(AUDIO_DIR, fileName);
+  fs.writeFileSync(filePath, Buffer.concat(buffers));
+  pruneOldAudioFiles();
+  return {
+    fileName,
+    url: `/audio/${fileName}`,
+    cleanedText: cleaned
+  };
+}
+
+function pruneOldAudioFiles(maxFiles = 60) {
+  try {
+    ensureAudioDir();
+    const files = fs.readdirSync(AUDIO_DIR)
+      .filter(f => f.endsWith('.mp3'))
+      .map(f => ({
+        name: f,
+        mtime: fs.statSync(path.join(AUDIO_DIR, f)).mtimeMs
+      }))
+      .sort((a, b) => b.mtime - a.mtime);
+
+    for (const file of files.slice(maxFiles)) {
+      fs.unlinkSync(path.join(AUDIO_DIR, file.name));
+    }
+  } catch (_) {
+    // Best effort cleanup
+  }
+}
+
+module.exports = {
+  AUDIO_DIR,
+  INDIAN_VOICES,
+  synthesizeToFile,
+  cleanTextForSpeech
+};

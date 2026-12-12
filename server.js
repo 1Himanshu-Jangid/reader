@@ -1,0 +1,502 @@
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const { spawn, execFile } = require('child_process');
+const express = require('express');
+const multer = require('multer');
+const { WebSocketServer } = require('ws');
+
+const { loadConfig, saveConfig, toPublicConfig } = require('./services/config');
+const { AUDIO_DIR, INDIAN_VOICES, synthesizeToFile } = require('./services/tts');
+const { explainScreenImage, explainPdfChunk, askFollowUp, testApiKey } = require('./services/gemini');
+const { extractPdfPages } = require('./services/pdf');
+
+const PORT = process.env.PORT || 4789;
+const HOST = '127.0.0.1';
+const TEMP_DIR = path.join(__dirname, 'temp');
+const SCREEN_PATH = path.join(TEMP_DIR, 'screen.png');
+const HOTKEY_SCRIPT = path.join(__dirname, 'scripts', 'hotkey.ps1');
+const CAPTURE_SCRIPT = path.join(__dirname, 'scripts', 'capture.ps1');
+
+if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
+
+const app = express();
+app.use(express.json({ limit: '5mb' }));
+app.use('/audio', express.static(AUDIO_DIR));
+app.use(express.static(path.join(__dirname, 'public')));
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 80 * 1024 * 1024 }
+});
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server });
+
+let hotkeyProc = null;
+let hotkeyStatus = 'stopped';
+let isCapturingScreen = false;
+let lastScreenCommand = '';
+let currentPdf = null;
+let activeJob = null;
+
+function broadcast(payload) {
+  const raw = JSON.stringify(payload);
+  for (const client of wss.clients) {
+    if (client.readyState === 1) {
+      client.send(raw);
+    }
+  }
+}
+
+function setStatus(phase, message) {
+  broadcast({ type: 'status', phase, message });
+}
+
+function startHotkeyListener() {
+  if (hotkeyProc) return;
+  const cfg = loadConfig();
+  if (!cfg.hotkeyEnabled) {
+    hotkeyStatus = 'disabled';
+    broadcast({ type: 'hotkey_status', status: hotkeyStatus });
+    return;
+  }
+
+  hotkeyStatus = 'starting';
+  broadcast({ type: 'hotkey_status', status: hotkeyStatus });
+
+  hotkeyProc = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', HOTKEY_SCRIPT],
+    { windowsHide: true }
+  );
+
+  let buffer = '';
+  hotkeyProc.stdout.on('data', (chunk) => {
+    buffer += chunk.toString();
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() || '';
+    for (const line of lines) {
+      const msg = line.trim();
+      if (msg === 'LISTENING') {
+        hotkeyStatus = 'listening';
+        broadcast({ type: 'hotkey_status', status: hotkeyStatus });
+      } else if (msg === 'DOUBLE_RSHIFT') {
+        handleScreenTrigger(lastScreenCommand).catch((err) => {
+          console.error('Screen trigger error:', err);
+          setStatus('error', err.message || 'Screen capture failed');
+        });
+      }
+    }
+  });
+
+  hotkeyProc.stderr.on('data', (chunk) => {
+    const errText = chunk.toString().trim();
+    if (errText) console.error('[hotkey stderr]', errText);
+  });
+
+  hotkeyProc.on('exit', (code) => {
+    hotkeyProc = null;
+    const latestCfg = loadConfig();
+    if (latestCfg.hotkeyEnabled) {
+      hotkeyStatus = 'restarting';
+      broadcast({ type: 'hotkey_status', status: hotkeyStatus });
+      setTimeout(startHotkeyListener, 1500);
+    } else {
+      hotkeyStatus = 'disabled';
+      broadcast({ type: 'hotkey_status', status: hotkeyStatus });
+    }
+  });
+}
+
+function stopHotkeyListener() {
+  if (hotkeyProc) {
+    try {
+      hotkeyProc.kill();
+    } catch (_) {}
+    hotkeyProc = null;
+  }
+  hotkeyStatus = 'disabled';
+  broadcast({ type: 'hotkey_status', status: hotkeyStatus });
+}
+
+function captureScreenPng() {
+  return new Promise((resolve, reject) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', CAPTURE_SCRIPT, '-OutPath', SCREEN_PATH],
+      { windowsHide: true, timeout: 10000 },
+      (err, stdout, stderr) => {
+        if (err) {
+          return reject(new Error(stderr?.trim() || err.message || 'Screen capture failed'));
+        }
+        if (!fs.existsSync(SCREEN_PATH)) {
+          return reject(new Error('Screenshot file was not created.'));
+        }
+        const buf = fs.readFileSync(SCREEN_PATH);
+        resolve({
+          base64: buf.toString('base64'),
+          resolution: (stdout || '').trim()
+        });
+      }
+    );
+  });
+}
+
+async function handleScreenTrigger(customCommand = '') {
+  if (isCapturingScreen) return null;
+  isCapturingScreen = true;
+  if (activeJob) {
+    activeJob.cancelled = true;
+    activeJob = null;
+  }
+  const startedAt = Date.now();
+
+  try {
+    const cfg = loadConfig();
+    if (!cfg.apiKey) {
+      throw new Error('Please add your Gemini API key in Settings first.');
+    }
+
+    setStatus('capturing', 'Capturing screen...');
+    const { base64, resolution } = await captureScreenPng();
+
+    setStatus('thinking', 'Reading and simplifying screen content...');
+    const explanation = await explainScreenImage({
+      apiKey: cfg.apiKey,
+      model: cfg.model,
+      imageBase64: base64,
+      style: cfg.style,
+      customCommand
+    });
+
+    setStatus('synthesizing', 'Generating Indian English voice...');
+    const audio = await synthesizeToFile(explanation, {
+      voice: cfg.voice,
+      rate: cfg.speechRate
+    });
+
+    const elapsedMs = Date.now() - startedAt;
+    const item = {
+      id: `scr-${Date.now()}`,
+      source: 'screen',
+      title: `Screen Capture (${new Date().toLocaleTimeString()})`,
+      subtitle: `${resolution || 'Screen'} • Ready in ${(elapsedMs / 1000).toFixed(1)}s`,
+      text: explanation,
+      audioUrl: audio.url,
+      createdAt: Date.now()
+    };
+
+    broadcast({ type: 'play_item', item });
+    setStatus('idle', `Ready in ${(elapsedMs / 1000).toFixed(1)}s`);
+    return item;
+  } catch (err) {
+    setStatus('error', err.message || 'Failed to read screen');
+    throw err;
+  } finally {
+    isCapturingScreen = false;
+  }
+}
+
+function buildPdfChunks(pages, startPage, pagesPerChunk) {
+  const safeStart = Math.max(1, Math.min(startPage || 1, pages.length));
+  const step = Math.max(1, Math.min(pagesPerChunk || 2, 5));
+  const chunks = [];
+  for (let i = safeStart - 1; i < pages.length; i += step) {
+    const slice = pages.slice(i, i + step);
+    chunks.push({
+      index: chunks.length,
+      startPage: slice[0].pageNumber,
+      endPage: slice[slice.length - 1].pageNumber,
+      pages: slice,
+      status: 'pending',
+      item: null,
+      error: null
+    });
+  }
+  return chunks;
+}
+
+async function runPdfJobWorker(job) {
+  let rollingSummary = '';
+
+  while (!job.cancelled && job.nextToPrepare < job.chunks.length) {
+    const aheadCount = job.nextToPrepare - job.activeListenIndex;
+    if (aheadCount >= 3) {
+      await new Promise(r => setTimeout(r, 350));
+      continue;
+    }
+
+    const chunk = job.chunks[job.nextToPrepare];
+    chunk.status = 'processing';
+    if (chunk.index === job.activeListenIndex) {
+      setStatus('thinking', `Simplifying Pages ${chunk.startPage}–${chunk.endPage} of ${job.totalPages}...`);
+    }
+
+    try {
+      const cfg = loadConfig();
+      const startedAt = Date.now();
+      const { spokenText, rollingSummary: nextSummary } = await explainPdfChunk({
+        apiKey: cfg.apiKey,
+        model: cfg.model,
+        pages: chunk.pages,
+        totalPages: job.totalPages,
+        previousSummary: rollingSummary,
+        style: job.style || cfg.style,
+        customCommand: job.customCommand
+      });
+
+      if (job.cancelled) return;
+      rollingSummary = nextSummary;
+
+      const audio = await synthesizeToFile(spokenText, {
+        voice: cfg.voice,
+        rate: cfg.speechRate
+      });
+
+      if (job.cancelled) return;
+
+      const elapsedMs = Date.now() - startedAt;
+      const pageLabel = chunk.startPage === chunk.endPage
+        ? `Page ${chunk.startPage}`
+        : `Pages ${chunk.startPage}–${chunk.endPage}`;
+
+      chunk.status = 'ready';
+      chunk.item = {
+        id: `${job.id}-c${chunk.index}`,
+        source: 'pdf',
+        jobId: job.id,
+        chunkIndex: chunk.index,
+        totalChunks: job.chunks.length,
+        startPage: chunk.startPage,
+        endPage: chunk.endPage,
+        totalPages: job.totalPages,
+        title: `${job.fileName} • ${pageLabel} of ${job.totalPages}`,
+        subtitle: `Prepared in ${(elapsedMs / 1000).toFixed(1)}s`,
+        text: spokenText,
+        audioUrl: audio.url
+      };
+
+      broadcast({ type: 'pdf_chunk_ready', jobId: job.id, chunkIndex: chunk.index, item: chunk.item });
+      if (chunk.index === job.activeListenIndex) {
+        setStatus('idle', `Playing ${pageLabel} of ${job.totalPages}`);
+      }
+      job.nextToPrepare++;
+    } catch (err) {
+      chunk.status = 'error';
+      chunk.error = err.message || 'Failed to prepare chunk';
+      broadcast({
+        type: 'pdf_chunk_error',
+        jobId: job.id,
+        chunkIndex: chunk.index,
+        error: chunk.error
+      });
+      setStatus('error', chunk.error);
+      break;
+    }
+  }
+}
+
+// --- API Routes ---
+
+app.get('/api/config', (req, res) => {
+  const cfg = loadConfig();
+  res.json({
+    config: toPublicConfig(cfg),
+    voices: INDIAN_VOICES,
+    hotkeyStatus
+  });
+});
+
+app.post('/api/config', (req, res) => {
+  const prev = loadConfig();
+  const next = saveConfig(req.body || {});
+  if (prev.hotkeyEnabled !== next.hotkeyEnabled) {
+    if (next.hotkeyEnabled) startHotkeyListener();
+    else stopHotkeyListener();
+  }
+  res.json({
+    config: toPublicConfig(next),
+    hotkeyStatus
+  });
+});
+
+app.post('/api/config/test', async (req, res) => {
+  try {
+    const cfg = loadConfig();
+    const apiKey = req.body?.apiKey && req.body.apiKey !== '__KEEP__' ? req.body.apiKey : cfg.apiKey;
+    const model = req.body?.model || cfg.model;
+    const reply = await testApiKey(apiKey, model);
+    res.json({ ok: true, reply });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/screen/command', (req, res) => {
+  lastScreenCommand = String(req.body?.command || '');
+  res.json({ ok: true, command: lastScreenCommand });
+});
+
+app.post('/api/screen/read', async (req, res) => {
+  try {
+    const cmd = typeof req.body?.command === 'string' ? req.body.command : lastScreenCommand;
+    lastScreenCommand = cmd;
+    const item = await handleScreenTrigger(cmd);
+    if (!item) {
+      return res.status(409).json({ error: 'Screen capture already in progress.' });
+    }
+    res.json({ ok: true, item });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/pdf/upload', upload.single('pdf'), async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ error: 'No PDF file uploaded.' });
+    }
+    const { totalPages, pages } = await extractPdfPages(req.file.buffer);
+    currentPdf = {
+      id: `pdf-${Date.now()}`,
+      fileName: req.file.originalname || 'document.pdf',
+      totalPages,
+      pages
+    };
+    const lowTextPages = pages.filter(p => p.isLowText).map(p => p.pageNumber);
+    res.json({
+      ok: true,
+      pdf: {
+        id: currentPdf.id,
+        fileName: currentPdf.fileName,
+        totalPages: currentPdf.totalPages,
+        lowTextPages
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message || 'Failed to parse PDF.' });
+  }
+});
+
+app.post('/api/pdf/start', (req, res) => {
+  if (!currentPdf) {
+    return res.status(400).json({ error: 'Please upload a PDF first.' });
+  }
+  const cfg = loadConfig();
+  if (!cfg.apiKey) {
+    return res.status(400).json({ error: 'Please add your Gemini API key in Settings first.' });
+  }
+
+  if (activeJob) {
+    activeJob.cancelled = true;
+  }
+
+  const startPage = Number(req.body?.startPage) || 1;
+  const pagesPerChunk = Number(req.body?.pagesPerChunk) || cfg.pagesPerChunk || 2;
+  const style = req.body?.style || cfg.style;
+  const customCommand = String(req.body?.customCommand || '');
+
+  const chunks = buildPdfChunks(currentPdf.pages, startPage, pagesPerChunk);
+  activeJob = {
+    id: `job-${Date.now()}`,
+    fileName: currentPdf.fileName,
+    totalPages: currentPdf.totalPages,
+    chunks,
+    nextToPrepare: 0,
+    activeListenIndex: 0,
+    style,
+    customCommand,
+    cancelled: false
+  };
+
+  runPdfJobWorker(activeJob);
+
+  res.json({
+    ok: true,
+    jobId: activeJob.id,
+    totalChunks: chunks.length,
+    startPage: chunks[0]?.startPage || 1,
+    totalPages: currentPdf.totalPages
+  });
+});
+
+app.post('/api/pdf/progress', (req, res) => {
+  const { jobId, chunkIndex } = req.body || {};
+  if (activeJob && activeJob.id === jobId && typeof chunkIndex === 'number') {
+    activeJob.activeListenIndex = Math.max(0, chunkIndex);
+  }
+  res.json({ ok: true });
+});
+
+app.post('/api/pdf/stop', (req, res) => {
+  if (activeJob) {
+    activeJob.cancelled = true;
+    activeJob = null;
+  }
+  setStatus('idle', 'Stopped');
+  res.json({ ok: true });
+});
+
+app.post('/api/ask', async (req, res) => {
+  try {
+    const cfg = loadConfig();
+    if (!cfg.apiKey) {
+      return res.status(400).json({ error: 'Please add your Gemini API key in Settings first.' });
+    }
+    const question = String(req.body?.question || '').trim();
+    const contextText = String(req.body?.contextText || '');
+    if (!question) {
+      return res.status(400).json({ error: 'Please enter a question.' });
+    }
+
+    setStatus('thinking', 'Answering your question...');
+    const answer = await askFollowUp({
+      apiKey: cfg.apiKey,
+      model: cfg.model,
+      contextText,
+      question,
+      style: cfg.style
+    });
+
+    setStatus('synthesizing', 'Generating Indian English voice...');
+    const audio = await synthesizeToFile(answer, {
+      voice: cfg.voice,
+      rate: cfg.speechRate
+    });
+
+    const item = {
+      id: `ask-${Date.now()}`,
+      source: 'question',
+      title: `Answer: ${question.slice(0, 48)}${question.length > 48 ? '...' : ''}`,
+      subtitle: 'Follow-up explanation',
+      text: answer,
+      audioUrl: audio.url,
+      createdAt: Date.now()
+    };
+
+    setStatus('idle', 'Answer ready');
+    res.json({ ok: true, item });
+  } catch (err) {
+    setStatus('error', err.message || 'Failed to answer question');
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+wss.on('connection', (ws) => {
+  ws.send(JSON.stringify({ type: 'hotkey_status', status: hotkeyStatus }));
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`AI Screen & PDF Explainer running at http://${HOST}:${PORT}`);
+  startHotkeyListener();
+});
+
+process.on('SIGINT', () => {
+  stopHotkeyListener();
+  process.exit(0);
+});
+process.on('SIGTERM', () => {
+  stopHotkeyListener();
+  process.exit(0);
+});
