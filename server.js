@@ -18,8 +18,17 @@ const SCREEN_PATH = path.join(TEMP_DIR, 'screen.png');
 const HOTKEY_SCRIPT = path.join(__dirname, 'scripts', 'hotkey.ps1');
 const CAPTURE_SCRIPT = path.join(__dirname, 'scripts', 'capture.ps1');
 const PLAY_AUDIO_SCRIPT = path.join(__dirname, 'scripts', 'play-audio.ps1');
+const TRAY_SCRIPT = path.join(__dirname, 'scripts', 'tray.ps1');
+const LOG_PATH = path.join(TEMP_DIR, 'sunoo.log');
 
 if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
+
+function writeLog(msg) {
+  try {
+    const line = `[${new Date().toISOString()}] ${msg}\n`;
+    fs.appendFileSync(LOG_PATH, line, 'utf8');
+  } catch (_) {}
+}
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));
@@ -35,6 +44,7 @@ const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
 let hotkeyProc = null;
+let trayProc = null;
 let nativeAudioProc = null;
 let hotkeyStatus = 'stopped';
 let isCapturingScreen = false;
@@ -124,6 +134,7 @@ function startHotkeyListener() {
         hotkeyStatus = 'listening';
         broadcast({ type: 'hotkey_status', status: hotkeyStatus });
       } else if (msg === 'DOUBLE_SHIFT' || msg === 'DOUBLE_RSHIFT') {
+        writeLog('Hotkey triggered: ' + msg);
         if (nativeAudioProc) {
           stopNativeAudio();
           playBeep(440, 80);
@@ -132,6 +143,7 @@ function startHotkeyListener() {
         playBeep(784, 75);
         handleScreenTrigger(lastScreenCommand, { playNatively: true }).catch((err) => {
           console.error('Screen trigger error:', err);
+          writeLog('Screen trigger error: ' + (err.message || err));
           playBeep(300, 180);
           setStatus('error', err.message || 'Screen capture failed');
         });
@@ -399,8 +411,9 @@ app.post('/api/screen/command', (req, res) => {
 app.post('/api/screen/read', async (req, res) => {
   try {
     const cmd = typeof req.body?.command === 'string' ? req.body.command : lastScreenCommand;
+    const playNatively = Boolean(req.body?.playNatively);
     lastScreenCommand = cmd;
-    const item = await handleScreenTrigger(cmd);
+    const item = await handleScreenTrigger(cmd, { playNatively });
     if (!item) {
       return res.status(409).json({ error: 'Screen capture already in progress.' });
     }
@@ -408,6 +421,15 @@ app.post('/api/screen/read', async (req, res) => {
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
   }
+});
+
+app.post('/api/shutdown', (req, res) => {
+  res.json({ ok: true });
+  setTimeout(() => {
+    stopNativeAudio();
+    stopHotkeyListener();
+    process.exit(0);
+  }, 150);
 });
 
 app.post('/api/pdf/upload', upload.single('pdf'), async (req, res) => {
@@ -545,9 +567,33 @@ wss.on('connection', (ws) => {
   ws.send(JSON.stringify({ type: 'hotkey_status', status: hotkeyStatus }));
 });
 
+function startTrayIcon() {
+  if (trayProc || process.env.SUNOO_NO_TRAY === '1') return;
+  try {
+    trayProc = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', TRAY_SCRIPT, '-ServerPid', String(process.pid), '-AppUrl', `http://${HOST}:${PORT}`],
+      { windowsHide: true }
+    );
+    trayProc.on('exit', () => { trayProc = null; });
+    trayProc.on('error', () => { trayProc = null; });
+  } catch (_) {}
+}
+
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    writeLog('Port 4789 already in use, exiting cleanly.');
+    process.exit(0);
+  }
+  writeLog('Server error: ' + err.message);
+  process.exit(1);
+});
+
 server.listen(PORT, HOST, () => {
+  writeLog(`Server started on http://${HOST}:${PORT}`);
   console.log(`AI Screen & PDF Explainer running at http://${HOST}:${PORT}`);
   startHotkeyListener();
+  startTrayIcon();
 });
 
 process.on('SIGINT', () => {
