@@ -1,38 +1,61 @@
 ﻿$wsh = New-Object -ComObject WScript.Shell
 
+$electronExe = Join-Path $PSScriptRoot "node_modules\electron\dist\electron.exe"
+$iconPath = Join-Path $PSScriptRoot "assets\sunoo.ico"
+$targetVbs = Join-Path $PSScriptRoot "sunoo-silent.vbs"
+$startBat = Join-Path $PSScriptRoot "start-app.bat"
+
+# 1. Windows Startup shortcut (starts silently in system tray)
 $startupDir = [Environment]::GetFolderPath('Startup')
 $startupPath = Join-Path $startupDir "Sunoo AI Reader.lnk"
-$targetVbs = Join-Path $PSScriptRoot "sunoo-silent.vbs"
-
 $shortcut = $wsh.CreateShortcut($startupPath)
-$shortcut.TargetPath = "wscript.exe"
-$shortcut.Arguments = "`"$targetVbs`""
+if (Test-Path $electronExe) {
+    $shortcut.TargetPath = $electronExe
+    $shortcut.Arguments = "`"$PSScriptRoot`" --hidden"
+} else {
+    $shortcut.TargetPath = "wscript.exe"
+    $shortcut.Arguments = "`"$targetVbs`""
+}
 $shortcut.WorkingDirectory = $PSScriptRoot
-$shortcut.Description = "Sunoo AI Screen & PDF Explainer (Shift x2)"
+if (Test-Path $iconPath) { $shortcut.IconLocation = $iconPath }
+$shortcut.Description = "Sunoo AI Reader (Background Shift x2)"
 $shortcut.Save()
 
-$startBat = Join-Path $PSScriptRoot "start-app.bat"
+# 2. Start Menu app shortcut
 $programsDir = [Environment]::GetFolderPath('Programs')
-$appMenuPath = Join-Path $programsDir "Sunoo AI Reader.lnk"
+$appMenuPath = Join-Path $programsDir "Sunoo.lnk"
+$oldMenuPath = Join-Path $programsDir "Sunoo AI Reader.lnk"
+if (Test-Path $oldMenuPath) { Remove-Item $oldMenuPath -Force -ErrorAction SilentlyContinue }
 $appShortcut = $wsh.CreateShortcut($appMenuPath)
-$appShortcut.TargetPath = $startBat
+if (Test-Path $electronExe) {
+    $appShortcut.TargetPath = $electronExe
+    $appShortcut.Arguments = "`"$PSScriptRoot`""
+} else {
+    $appShortcut.TargetPath = $startBat
+    $appShortcut.WindowStyle = 7
+}
 $appShortcut.WorkingDirectory = $PSScriptRoot
-$appShortcut.WindowStyle = 7
-$appShortcut.IconLocation = "$env:SystemRoot\System32\imageres.dll,222"
-$appShortcut.Description = "Open Sunoo AI Reader"
+if (Test-Path $iconPath) { $appShortcut.IconLocation = $iconPath }
+$appShortcut.Description = "Sunoo — Screen & PDF Reader"
 $appShortcut.Save()
 
+# 3. Desktop shortcut with capital S icon
 $desktopDir = [Environment]::GetFolderPath('Desktop')
 $desktopPath = Join-Path $desktopDir "Sunoo.lnk"
 $desktopShortcut = $wsh.CreateShortcut($desktopPath)
-$desktopShortcut.TargetPath = $startBat
+if (Test-Path $electronExe) {
+    $desktopShortcut.TargetPath = $electronExe
+    $desktopShortcut.Arguments = "`"$PSScriptRoot`""
+} else {
+    $desktopShortcut.TargetPath = $startBat
+    $desktopShortcut.WindowStyle = 7
+}
 $desktopShortcut.WorkingDirectory = $PSScriptRoot
-$desktopShortcut.WindowStyle = 7
-$desktopShortcut.IconLocation = "$env:SystemRoot\System32\imageres.dll,222"
-$desktopShortcut.Description = "Sunoo — AI Screen & PDF Reader"
+if (Test-Path $iconPath) { $desktopShortcut.IconLocation = $iconPath }
+$desktopShortcut.Description = "Sunoo — Screen & PDF Reader"
 $desktopShortcut.Save()
 
-# Disable Windows Sticky Keys 5x-Shift popup so repeated Shift taps stay clean
+# Disable Windows Sticky Keys 5x-Shift popup
 Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
@@ -53,4 +76,5 @@ public class StickyKeysSetup {
 [StickyKeysSetup]::DisableHotkey()
 
 Write-Output "INSTALLED_DESKTOP: $desktopPath"
+Write-Output "INSTALLED_STARTMENU: $appMenuPath"
 Write-Output "INSTALLED_STARTUP: $startupPath"

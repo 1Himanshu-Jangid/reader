@@ -55,8 +55,11 @@ body {
   width: 34px;
   height: 34px;
   border-radius: 10px;
-  background: linear-gradient(145deg, #0071e3, #34aadc);
+  background: linear-gradient(145deg, #0071e3, #2aa8f2);
   color: #ffffff;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
   display: flex;
   align-items: center;
   justify-content: center;

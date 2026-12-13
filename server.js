@@ -45,6 +45,9 @@ function writeLog(msg) {
 const app = express();
 app.use(express.json({ limit: '5mb' }));
 app.use('/audio', express.static(AUDIO_DIR));
+app.get('/icon.png', (req, res) => {
+  res.sendFile(path.join(__dirname, 'assets', 'sunoo.png'));
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 const upload = multer({
@@ -926,13 +929,36 @@ function startTrayIcon() {
   } catch (_) {}
 }
 
+let resolveReady, rejectReady;
+const readyPromise = new Promise((res, rej) => {
+  resolveReady = res;
+  rejectReady = rej;
+});
+
+function shutdown() {
+  stopNativeAudio();
+  stopHotkeyListener();
+  if (trayProc) {
+    try { trayProc.kill(); } catch (_) {}
+    trayProc = null;
+  }
+  try { server.close(); } catch (_) {}
+}
+
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
     writeLog('Port 4789 already in use, exiting cleanly.');
+    if (process.env.SUNOO_EMBEDDED === '1') {
+      resolveReady();
+      return;
+    }
     process.exit(0);
   }
   writeLog('Server error: ' + err.message);
-  process.exit(1);
+  rejectReady(err);
+  if (process.env.SUNOO_EMBEDDED !== '1') {
+    process.exit(1);
+  }
 });
 
 server.listen(PORT, HOST, () => {
@@ -940,15 +966,20 @@ server.listen(PORT, HOST, () => {
   console.log(`AI Screen & PDF Explainer running at http://${HOST}:${PORT}`);
   startHotkeyListener();
   startTrayIcon();
+  resolveReady();
 });
 
 process.on('SIGINT', () => {
-  stopNativeAudio();
-  stopHotkeyListener();
+  shutdown();
   process.exit(0);
 });
 process.on('SIGTERM', () => {
-  stopNativeAudio();
-  stopHotkeyListener();
+  shutdown();
   process.exit(0);
 });
+
+module.exports = {
+  readyPromise,
+  stopNativeAudio,
+  shutdown
+};

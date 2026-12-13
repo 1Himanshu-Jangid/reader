@@ -7,7 +7,12 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 
 $notify = New-Object System.Windows.Forms.NotifyIcon
-$notify.Icon = [System.Drawing.SystemIcons]::Information
+$icoPath = Join-Path $PSScriptRoot "..\assets\sunoo.ico"
+if (Test-Path $icoPath) {
+    $notify.Icon = New-Object System.Drawing.Icon($icoPath)
+} else {
+    $notify.Icon = [System.Drawing.SystemIcons]::Information
+}
 $notify.Text = "Sunoo — Press Shift x 2 to read screen"
 $notify.Visible = $true
 
