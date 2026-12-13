@@ -1,4 +1,5 @@
 const path = require('path');
+const { spawn } = require('child_process');
 const { app, BrowserWindow, Tray, Menu, shell, nativeImage, screen, ipcMain } = require('electron');
 const { loadConfig } = require('./services/config');
 
@@ -12,15 +13,55 @@ const isHiddenStart = process.argv.includes('--hidden');
 const ICON_ICO = path.join(__dirname, 'assets', 'sunoo.ico');
 const ICON_PNG = path.join(__dirname, 'assets', 'sunoo.png');
 const PRELOAD_PATH = path.join(__dirname, 'preload-overlay.js');
+const MOUSE_DAEMON_SCRIPT = path.join(__dirname, 'scripts', 'mouse-daemon.ps1');
 const APP_URL = 'http://127.0.0.1:4789';
 
 let mainWindow = null;
 let highlightWindow = null;
 let pillWindow = null;
+let audioWindow = null;
+let mouseDaemonProc = null;
 let tray = null;
 let isQuitting = false;
 let serverModule = null;
 let pillHideTimer = null;
+
+function ensureMouseDaemon() {
+  if (mouseDaemonProc) return;
+  try {
+    mouseDaemonProc = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', MOUSE_DAEMON_SCRIPT],
+      { windowsHide: true }
+    );
+    mouseDaemonProc.on('exit', () => { mouseDaemonProc = null; });
+    mouseDaemonProc.on('error', () => { mouseDaemonProc = null; });
+  } catch (_) {}
+}
+
+function sendMouseCommand(cmd) {
+  ensureMouseDaemon();
+  if (mouseDaemonProc && mouseDaemonProc.stdin && !mouseDaemonProc.killed) {
+    try { mouseDaemonProc.stdin.write(cmd + '\n'); } catch (_) {}
+  }
+}
+
+function createAudioWindow() {
+  if (audioWindow && !audioWindow.isDestroyed()) return;
+  audioWindow = new BrowserWindow({
+    width: 120,
+    height: 120,
+    show: false,
+    skipTaskbar: true,
+    webPreferences: {
+      preload: PRELOAD_PATH,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false
+    }
+  });
+  audioWindow.loadURL(`${APP_URL}/audio.html`);
+}
 
 function createWindow() {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -249,6 +290,22 @@ ipcMain.on('open-main', () => {
   mainWindow.focus();
 });
 
+ipcMain.on('audio-highlight', (_e, rect) => {
+  sendHighlightRect(rect);
+});
+
+ipcMain.on('audio-mouse', (_e, pos) => {
+  if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
+    sendMouseCommand(`MOVE:${Math.round(pos.x)},${Math.round(pos.y)}`);
+  }
+});
+
+ipcMain.on('audio-ended', (_e, payload) => {
+  if (serverModule?.notifyAudioQueueEnded && payload?.token) {
+    serverModule.notifyAudioQueueEnded(payload.token);
+  }
+});
+
 app.on('second-instance', () => {
   if (!mainWindow) {
     createWindow();
@@ -266,13 +323,24 @@ app.whenReady().then(() => {
   serverModule = require('./server.js');
 
   serverModule.readyPromise.then(() => {
+    ensureMouseDaemon();
     createTray();
     createWindow();
+    createAudioWindow();
     createHighlightOverlay();
     createPillWindow();
 
     serverModule.serverEvents.on('highlight', sendHighlightRect);
     serverModule.serverEvents.on('status', updatePillStatus);
+    serverModule.serverEvents.on('audio_cmd', (cmd) => {
+      if (cmd?.cmd === 'start') {
+        sendMouseCommand('RESET');
+      }
+      createAudioWindow();
+      if (audioWindow && !audioWindow.isDestroyed()) {
+        audioWindow.webContents.send('audio-cmd', cmd);
+      }
+    });
 
     if (isHiddenStart && tray) {
       tray.displayBalloon({
@@ -287,6 +355,10 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  if (mouseDaemonProc) {
+    try { mouseDaemonProc.kill(); } catch (_) {}
+    mouseDaemonProc = null;
+  }
   if (serverModule?.shutdown) {
     serverModule.shutdown();
   }

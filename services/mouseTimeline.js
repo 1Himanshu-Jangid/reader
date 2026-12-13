@@ -202,55 +202,146 @@ function buildVerbatimTimeline({ wordTimings, ocrData, granularity = 'word' }) {
   return events;
 }
 
-function buildAnchoredTimeline({ wordTimings, startLine, endLine, ocrData, granularity = 'word' }) {
+function tokenizeWords(s) {
+  const stop = new Set(['the', 'and', 'for', 'that', 'this', 'with', 'from', 'are', 'was', 'were', 'have', 'has', 'into', 'also', 'here', 'next', 'first', 'then', 'about', 'which', 'what', 'when', 'where', 'your', 'they', 'their']);
+  return String(s || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(w => w.length >= 3 && !stop.has(w));
+}
+
+function groupTimingsIntoSentences(spokenText, wordTimings) {
+  if (!wordTimings.length) return [];
+  const rawSentences = String(spokenText || '')
+    .split(/(?<=[.?!।])\s+/)
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  if (rawSentences.length <= 1) {
+    return [{ text: spokenText || '', timings: wordTimings }];
+  }
+
+  const totalChars = rawSentences.reduce((a, s) => a + s.length, 0) || 1;
+  const groups = [];
+  let tCursor = 0;
+
+  for (let i = 0; i < rawSentences.length; i++) {
+    const s = rawSentences[i];
+    const isLast = i === rawSentences.length - 1;
+    const count = isLast
+      ? wordTimings.length - tCursor
+      : Math.max(1, Math.round((s.length / totalChars) * wordTimings.length));
+    const slice = wordTimings.slice(tCursor, Math.min(wordTimings.length, tCursor + count));
+    tCursor += slice.length;
+    if (slice.length) {
+      groups.push({ text: s, timings: slice });
+    }
+  }
+  return groups.length ? groups : [{ text: spokenText || '', timings: wordTimings }];
+}
+
+function buildAnchoredTimeline({ spokenText = '', wordTimings, startLine, endLine, ocrData, granularity = 'word' }) {
   const allLines = getContentLines(ocrData);
   if (!allLines.length || !wordTimings.length) return [];
 
   let targetLines = allLines.filter(l => l.lineNumber >= startLine && l.lineNumber <= endLine);
   if (!targetLines.length) targetLines = allLines;
 
-  const targets = [];
-  for (const line of targetLines) {
-    const lBx = line.bx ?? line.startX;
-    const lBy = line.by ?? (line.y - 10);
-    const lBw = line.bw ?? Math.max(40, line.endX - line.startX);
-    const lBh = line.bh ?? 22;
+  // Match each spoken sentence monotonically to the best matching OCR line in range
+  const sentences = groupTimingsIntoSentences(spokenText, wordTimings);
+  const events = [];
+  let lineCursor = 0;
 
-    if (granularity === 'line') {
-      targets.push({ x: line.startX, y: line.y, bx: lBx, by: lBy, bw: lBw, bh: lBh });
-      if (line.words.length > 2) {
-        const mid = line.words[Math.floor(line.words.length / 2)];
-        targets.push({ x: mid.x, y: mid.y, bx: lBx, by: lBy, bw: lBw, bh: lBh });
+  for (let sIdx = 0; sIdx < sentences.length; sIdx++) {
+    const sent = sentences[sIdx];
+    const sentTokens = new Set(tokenizeWords(sent.text));
+    const expectedIdx = sentences.length > 1
+      ? Math.round((sIdx / (sentences.length - 1)) * (targetLines.length - 1))
+      : 0;
+
+    let bestIdx = Math.min(targetLines.length - 1, Math.max(lineCursor, expectedIdx));
+    let bestScore = -1;
+
+    for (let li = lineCursor; li < targetLines.length; li++) {
+      const lineTokens = tokenizeWords(targetLines[li].text);
+      let overlap = 0;
+      for (const tok of lineTokens) {
+        if (sentTokens.has(tok)) overlap++;
       }
-      if (line.endX !== line.startX) {
-        targets.push({ x: line.endX, y: line.y, bx: lBx, by: lBy, bw: lBw, bh: lBh });
+      // Prefer keyword match while staying close to monotonic forward progress
+      const distPenalty = Math.abs(li - expectedIdx) * 0.25;
+      const score = overlap * 2 - distPenalty;
+      if (overlap > 0 && score > bestScore) {
+        bestScore = score;
+        bestIdx = li;
       }
-    } else {
-      for (const w of line.words) {
-        targets.push({
-          x: w.x,
-          y: w.y,
-          bx: w.bx ?? (w.x - 16),
-          by: w.by ?? (w.y - 10),
-          bw: w.bw ?? 32,
-          bh: w.bh ?? 20
+    }
+
+    // Advance cursor gently across the matched line(s) for this sentence
+    const spanEnd = Math.min(
+      targetLines.length - 1,
+      Math.max(bestIdx, sIdx === sentences.length - 1 ? targetLines.length - 1 : bestIdx)
+    );
+
+    const activeLines = targetLines.slice(lineCursor, spanEnd + 1);
+    const linesToVisit = activeLines.length ? activeLines : [targetLines[bestIdx]];
+    lineCursor = Math.min(targetLines.length - 1, spanEnd);
+
+    const tStart = sent.timings[0].tMs;
+    const lastT = sent.timings[sent.timings.length - 1];
+    const tDur = Math.max(300, (lastT.tMs + (lastT.durationMs || 220)) - tStart);
+
+    for (let k = 0; k < linesToVisit.length; k++) {
+      const line = linesToVisit[k];
+      const lBx = line.bx ?? line.startX;
+      const lBy = line.by ?? (line.y - 10);
+      const lBw = line.bw ?? Math.max(40, line.endX - line.startX);
+      const lBh = line.bh ?? 22;
+
+      const sliceStart = tStart + (k / linesToVisit.length) * tDur;
+      const sliceDur = tDur / linesToVisit.length;
+
+      if (granularity === 'line' || sentTokens.size > 0) {
+        // Clean full-line highlight bar with smooth start -> mid -> end mouse glide
+        events.push({
+          tMs: Math.round(sliceStart),
+          x: line.startX,
+          y: line.y,
+          bx: lBx,
+          by: lBy,
+          bw: lBw,
+          bh: lBh
         });
+        if (line.words.length > 2) {
+          const mid = line.words[Math.floor(line.words.length / 2)];
+          events.push({
+            tMs: Math.round(sliceStart + sliceDur * 0.5),
+            x: mid.x,
+            y: mid.y,
+            bx: lBx,
+            by: lBy,
+            bw: lBw,
+            bh: lBh
+          });
+        }
+      } else {
+        for (let wi = 0; wi < line.words.length; wi++) {
+          const w = line.words[wi];
+          events.push({
+            tMs: Math.round(sliceStart + (wi / line.words.length) * sliceDur),
+            x: w.x,
+            y: w.y,
+            bx: lBx,
+            by: lBy,
+            bw: lBw,
+            bh: lBh
+          });
+        }
       }
     }
   }
 
-  if (!targets.length) return [];
-
-  const firstT = wordTimings[0].tMs;
-  const lastTiming = wordTimings[wordTimings.length - 1];
-  const totalDur = Math.max(400, (lastTiming.tMs + (lastTiming.durationMs || 250)) - firstT);
-
-  const events = [];
-  for (let i = 0; i < targets.length; i++) {
-    const frac = targets.length > 1 ? i / targets.length : 0;
-    const tMs = Math.round(firstT + frac * totalDur);
-    events.push({ tMs, ...targets[i] });
-  }
   return events;
 }
 

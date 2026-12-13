@@ -143,7 +143,7 @@ async function explainScreenImage({
     SPOKEN_RULES,
     podcastMode ? getPodcastInstruction() : '',
     hasLines
-      ? 'Important: You are also given numbered lines [L1], [L2], ... from the screen. Organize your explanation in reading order into short blocks, and start EACH block on a new line with [LINES: start-end] (for example [LINES: 4-7]) showing which line numbers are being explained. Never read or mention the [LINES: ...] tag itself.'
+      ? 'Important: You are also given numbered lines [L1], [L2], ... from the screen. Organize your explanation strictly top-to-bottom in small, tight 1 to 2 sentence blocks, each covering ONLY 1 to 3 consecutive lines on screen. Start EACH block on a new line with [LINES: start-end] (for example [LINES: 14-15]). Never read or mention the [LINES: ...] tag itself.'
       : ''
   ].filter(Boolean).join(' ');
 

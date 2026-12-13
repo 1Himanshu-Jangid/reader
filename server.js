@@ -75,8 +75,10 @@ let hotkeyProc = null;
 let trayProc = null;
 let nativeAudioProc = null;
 let nativePlayToken = 0;
+let nativeDoneResolvers = new Map();
 let isNativePlaying = false;
 let isNativePaused = false;
+let currentSpeedRatio = 1.0;
 let screenTriggerToken = 0;
 let hotkeyStatus = 'stopped';
 let isCapturingScreen = false;
@@ -121,6 +123,13 @@ function stopNativeAudio() {
   isNativePlaying = false;
   isNativePaused = false;
   isCapturingScreen = false;
+  for (const [, resFn] of nativeDoneResolvers) {
+    try { resFn(false); } catch (_) {}
+  }
+  nativeDoneResolvers.clear();
+  if (process.env.SUNOO_EMBEDDED === '1') {
+    serverEvents.emit('audio_cmd', { cmd: 'stop' });
+  }
   if (nativeAudioProc) {
     try {
       nativeAudioProc.kill();
@@ -137,32 +146,50 @@ function stopNativeAudio() {
 }
 
 function pauseNativeAudio() {
-  if (!nativeAudioProc || isNativePaused) return false;
+  if (!isNativePlaying || isNativePaused) return false;
   isNativePaused = true;
-  try {
-    nativeAudioProc.stdin.write('PAUSE\n');
-  } catch (_) {}
+  if (process.env.SUNOO_EMBEDDED === '1') {
+    serverEvents.emit('audio_cmd', { cmd: 'pause' });
+  } else if (nativeAudioProc) {
+    try { nativeAudioProc.stdin.write('PAUSE\n'); } catch (_) {}
+  }
   setStatus('paused', 'Paused');
   return true;
 }
 
 function resumeNativeAudio() {
-  if (!nativeAudioProc || !isNativePaused) return false;
+  if (!isNativePlaying || !isNativePaused) return false;
   isNativePaused = false;
-  try {
-    nativeAudioProc.stdin.write('RESUME\n');
-  } catch (_) {}
+  if (process.env.SUNOO_EMBEDDED === '1') {
+    serverEvents.emit('audio_cmd', { cmd: 'resume' });
+  } else if (nativeAudioProc) {
+    try { nativeAudioProc.stdin.write('RESUME\n'); } catch (_) {}
+  }
   setStatus('speaking', 'Speaking on PC...');
   return true;
 }
 
 function setNativeSpeedRatio(ratio) {
+  currentSpeedRatio = Math.max(0.5, Math.min(2.5, Number(ratio) || 1.0));
+  if (!isNativePlaying) return false;
+  if (process.env.SUNOO_EMBEDDED === '1') {
+    serverEvents.emit('audio_cmd', { cmd: 'rate', rate: currentSpeedRatio });
+    return true;
+  }
   if (!nativeAudioProc) return false;
   try {
-    nativeAudioProc.stdin.write(`RATE:${Number(ratio) || 1}\n`);
+    nativeAudioProc.stdin.write(`RATE:${currentSpeedRatio}\n`);
     return true;
   } catch (_) {
     return false;
+  }
+}
+
+function notifyAudioQueueEnded(token) {
+  const resFn = nativeDoneResolvers.get(token);
+  if (resFn) {
+    nativeDoneResolvers.delete(token);
+    resFn(true);
   }
 }
 
@@ -219,12 +246,17 @@ function expandBlocksForFastStart(blocks, { podcastMode = false, language = 'en-
     const b = blocks[i];
     if (podcastMode) {
       const turns = parsePodcastTurns(b.text);
-      for (const turn of turns) {
-        const segs = splitForTts(turn.text, 750, expanded.length === 0 ? 180 : 750);
+      const totalTurns = Math.max(1, turns.length);
+      const span = Math.max(0, b.endLine - b.startLine);
+      for (let ti = 0; ti < turns.length; ti++) {
+        const turn = turns[ti];
+        const segs = splitForTts(turn.text, 750, expanded.length === 0 ? 220 : 750);
+        const subStart = b.startLine + Math.floor((ti / totalTurns) * span);
+        const subEnd = b.startLine + Math.max(subStart - b.startLine, Math.ceil(((ti + 1) / totalTurns) * span));
         for (const s of segs) {
           expanded.push({
-            startLine: b.startLine,
-            endLine: b.endLine,
+            startLine: subStart,
+            endLine: subEnd,
             text: s,
             voice: resolveVoice({ language, voiceGender: turn.gender })
           });
@@ -233,14 +265,17 @@ function expandBlocksForFastStart(blocks, { podcastMode = false, language = 'en-
     } else {
       const cleaned = cleanTextForSpeech(b.text);
       if (!cleaned) continue;
-      const maxFirst = expanded.length === 0 ? 180 : 850;
+      const maxFirst = expanded.length === 0 ? 240 : 850;
       const parts = splitForTts(cleaned, 850, maxFirst);
       const voice = resolveVoice({ language, voiceGender: defaultGender });
-      for (const part of parts) {
+      const span = Math.max(0, b.endLine - b.startLine);
+      for (let pi = 0; pi < parts.length; pi++) {
+        const subStart = b.startLine + Math.floor((pi / parts.length) * span);
+        const subEnd = b.startLine + Math.max(subStart - b.startLine, Math.ceil(((pi + 1) / parts.length) * span));
         expanded.push({
-          startLine: b.startLine,
-          endLine: b.endLine,
-          text: part,
+          startLine: subStart,
+          endLine: subEnd,
+          text: parts[pi],
           voice
         });
       }
@@ -266,6 +301,7 @@ async function synthesizeBlockWithTimeline(block, { rate, ocrData, trackVisuals,
           granularity: mouseGranularity
         })
       : buildAnchoredTimeline({
+          spokenText: block.text,
           wordTimings: audio.wordTimings,
           startLine: block.startLine,
           endLine: block.endLine,
@@ -322,6 +358,8 @@ async function playBlocksStreamingNatively(blocks, {
   writeLog(`First speech chunk ready (${first.audio.fileName}, ${preparedBlocks.length} chunks, ${first.timeline.length} points, podcast=${podcastMode})`);
   setStatus('speaking', podcastMode ? 'Podcast playing...' : 'Speaking on PC...');
 
+  const useElectronAudio = process.env.SUNOO_EMBEDDED === '1';
+
   const donePromise = (async () => {
     let completedNormally = false;
     try {
@@ -335,29 +373,60 @@ async function playBlocksStreamingNatively(blocks, {
         }).catch(() => null)
       );
 
-      await playSingleMp3Promise(first.audio.fileName, first.timeline, {
-        moveStyle: mouseStyle,
-        moveMouse: Boolean(mouseFollow),
-        emitRect: Boolean(highlightOverlay)
-      });
+      if (useElectronAudio) {
+        const endWait = new Promise((resolve) => {
+          nativeDoneResolvers.set(token, resolve);
+        });
 
-      for (const p of restPromises) {
-        if (token !== nativePlayToken) break;
-        const nextItem = await p;
-        if (!nextItem || token !== nativePlayToken) break;
-        await playSingleMp3Promise(nextItem.audio.fileName, nextItem.timeline, {
+        serverEvents.emit('audio_cmd', {
+          cmd: 'start',
+          token,
+          totalExpected: preparedBlocks.length,
+          moveMouse: Boolean(mouseFollow),
+          showHighlight: Boolean(highlightOverlay),
+          speedRatio: currentSpeedRatio,
+          firstItem: { url: first.audio.url, timeline: first.timeline }
+        });
+
+        for (let i = 0; i < restPromises.length; i++) {
+          if (token !== nativePlayToken) break;
+          const nextItem = await restPromises[i];
+          if (token !== nativePlayToken) break;
+          serverEvents.emit('audio_cmd', {
+            cmd: 'enqueue',
+            token,
+            index: i + 1,
+            item: nextItem ? { url: nextItem.audio.url, timeline: nextItem.timeline } : null
+          });
+        }
+
+        completedNormally = await endWait;
+      } else {
+        await playSingleMp3Promise(first.audio.fileName, first.timeline, {
           moveStyle: mouseStyle,
           moveMouse: Boolean(mouseFollow),
           emitRect: Boolean(highlightOverlay)
         });
-      }
 
-      if (token === nativePlayToken) {
-        completedNormally = true;
+        for (const p of restPromises) {
+          if (token !== nativePlayToken) break;
+          const nextItem = await p;
+          if (!nextItem || token !== nativePlayToken) break;
+          await playSingleMp3Promise(nextItem.audio.fileName, nextItem.timeline, {
+            moveStyle: mouseStyle,
+            moveMouse: Boolean(mouseFollow),
+            emitRect: Boolean(highlightOverlay)
+          });
+        }
+
+        if (token === nativePlayToken) {
+          completedNormally = true;
+        }
       }
     } catch (err) {
       writeLog('Native playback queue error: ' + err.message);
     } finally {
+      nativeDoneResolvers.delete(token);
       emitHighlight({ visible: false });
       if (token === nativePlayToken) {
         isNativePlaying = false;
@@ -1170,5 +1239,6 @@ module.exports = {
   pauseNativeAudio,
   resumeNativeAudio,
   setNativeSpeedRatio,
+  notifyAudioQueueEnded,
   shutdown
 };

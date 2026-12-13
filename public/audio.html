@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8" /></head>
+<body>
+<script>
+const API = 'http://127.0.0.1:4789';
+let activeToken = 0;
+let queue = [];
+let currentIndex = -1;
+let totalExpected = 0;
+let currentAudio = null;
+let preloadedAudio = null;
+let preloadedIndex = -1;
+let rafId = null;
+let timelineIdx = 0;
+let playbackRate = 1.0;
+let moveMouse = true;
+let showHighlight = true;
+
+function stopRaf() {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+}
+
+function stopAll() {
+  stopRaf();
+  if (currentAudio) {
+    try {
+      currentAudio.pause();
+      currentAudio.src = '';
+    } catch (_) {}
+    currentAudio = null;
+  }
+  if (preloadedAudio) {
+    try {
+      preloadedAudio.pause();
+      preloadedAudio.src = '';
+    } catch (_) {}
+    preloadedAudio = null;
+  }
+  queue = [];
+  currentIndex = -1;
+  preloadedIndex = -1;
+  timelineIdx = 0;
+  window.sunooOverlay.emitHighlight({ visible: false });
+}
+
+function preloadNext(idx) {
+  const item = queue[idx];
+  if (!item || preloadedIndex === idx) return;
+  preloadedIndex = idx;
+  preloadedAudio = new Audio(API + item.url);
+  preloadedAudio.preload = 'auto';
+  preloadedAudio.playbackRate = playbackRate;
+}
+
+function tickSync() {
+  if (!currentAudio || currentAudio.paused) return;
+  const item = queue[currentIndex];
+  const timeline = item?.timeline || [];
+  const posMs = currentAudio.currentTime * 1000;
+
+  let latestTarget = null;
+  while (timelineIdx < timeline.length && timeline[timelineIdx].tMs <= posMs + 25) {
+    latestTarget = timeline[timelineIdx];
+    timelineIdx++;
+  }
+
+  if (latestTarget) {
+    if (showHighlight && latestTarget.bx !== undefined) {
+      window.sunooOverlay.emitHighlight({
+        visible: true,
+        x: latestTarget.bx,
+        y: latestTarget.by,
+        w: latestTarget.bw,
+        h: latestTarget.bh
+      });
+    }
+    if (moveMouse && latestTarget.x !== undefined) {
+      window.sunooOverlay.emitMouse({ x: latestTarget.x, y: latestTarget.y });
+    }
+  }
+
+  rafId = requestAnimationFrame(tickSync);
+}
+
+function advanceFrom(idx, token) {
+  let nextIdx = idx;
+  while (nextIdx < totalExpected && queue[nextIdx] === null) {
+    nextIdx++;
+  }
+  if (queue[nextIdx]) {
+    playIndex(nextIdx, token);
+  } else if (nextIdx >= totalExpected) {
+    window.sunooOverlay.emitHighlight({ visible: false });
+    window.sunooOverlay.emitEnded({ token, completed: true });
+  }
+}
+
+function playIndex(idx, token) {
+  if (token !== activeToken) return;
+  const item = queue[idx];
+  if (!item) {
+    advanceFrom(idx, token);
+    return;
+  }
+
+  stopRaf();
+  if (currentAudio) {
+    try { currentAudio.pause(); } catch (_) {}
+  }
+
+  currentIndex = idx;
+  timelineIdx = 0;
+
+  if (preloadedAudio && preloadedIndex === idx) {
+    currentAudio = preloadedAudio;
+    preloadedAudio = null;
+    preloadedIndex = -1;
+  } else {
+    currentAudio = new Audio(API + item.url);
+  }
+  currentAudio.playbackRate = playbackRate;
+
+  currentAudio.onended = () => {
+    if (token !== activeToken) return;
+    stopRaf();
+    advanceFrom(currentIndex + 1, token);
+  };
+
+  currentAudio.onerror = () => {
+    if (token !== activeToken) return;
+    advanceFrom(currentIndex + 1, token);
+  };
+
+  currentAudio.play().then(() => {
+    if (token !== activeToken) return;
+    rafId = requestAnimationFrame(tickSync);
+    if (queue[idx + 1]) preloadNext(idx + 1);
+  }).catch(() => {});
+}
+
+window.sunooOverlay.onAudioCmd((msg) => {
+  if (!msg || !msg.cmd) return;
+  if (msg.cmd === 'start') {
+    stopAll();
+    activeToken = msg.token;
+    totalExpected = msg.totalExpected || 1;
+    moveMouse = Boolean(msg.moveMouse);
+    showHighlight = Boolean(msg.showHighlight);
+    playbackRate = Number(msg.speedRatio) || 1.0;
+    queue[0] = msg.firstItem;
+    playIndex(0, activeToken);
+  } else if (msg.cmd === 'enqueue') {
+    if (msg.token !== activeToken) return;
+    queue[msg.index] = msg.item;
+    if (msg.item && currentIndex === msg.index - 1) {
+      preloadNext(msg.index);
+    }
+    if (currentAudio && currentAudio.ended && currentIndex === msg.index - 1) {
+      advanceFrom(msg.index, activeToken);
+    }
+  } else if (msg.cmd === 'pause') {
+    if (currentAudio && !currentAudio.paused) {
+      currentAudio.pause();
+      stopRaf();
+    }
+  } else if (msg.cmd === 'resume') {
+    if (currentAudio && currentAudio.paused) {
+      currentAudio.play().then(() => {
+        rafId = requestAnimationFrame(tickSync);
+      }).catch(() => {});
+    }
+  } else if (msg.cmd === 'rate') {
+    playbackRate = Math.max(0.5, Math.min(2.5, Number(msg.rate) || 1.0));
+    if (currentAudio) currentAudio.playbackRate = playbackRate;
+    if (preloadedAudio) preloadedAudio.playbackRate = playbackRate;
+  } else if (msg.cmd === 'stop') {
+    activeToken++;
+    stopAll();
+  }
+});
+</script>
+</body>
+</html>
