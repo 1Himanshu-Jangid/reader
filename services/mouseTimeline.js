@@ -345,32 +345,70 @@ function buildAnchoredTimeline({ spokenText = '', wordTimings, startLine, endLin
   return events;
 }
 
-function findNewLinesAfterScroll(prevLines, nextLines) {
+function analyzeScreenChange(prevLines, nextLines) {
   const normLine = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
-  const prevSet = new Set(
-    (prevLines || []).map(l => normLine(l.text)).filter(t => t.length >= 4)
-  );
+  const prevMeaningful = (prevLines || []).filter(l => normLine(l.text).length >= 4);
+  const nextMeaningful = (nextLines || []).filter(l => normLine(l.text).length >= 4);
 
+  if (!nextMeaningful.length) {
+    return { screenChanged: false, hasMore: false, newLines: [] };
+  }
+  if (!prevMeaningful.length) {
+    return { screenChanged: true, hasMore: true, newLines: nextLines };
+  }
+
+  const prevMap = new Map();
+  for (const l of prevMeaningful) {
+    const t = normLine(l.text);
+    if (!prevMap.has(t)) prevMap.set(t, l.y);
+  }
+
+  let samePosCount = 0;
+  let shiftedCount = 0;
+  let newCount = 0;
   let lastOverlapIdx = -1;
-  for (let i = 0; i < (nextLines || []).length; i++) {
+
+  for (let i = 0; i < nextLines.length; i++) {
     const t = normLine(nextLines[i].text);
-    if (t.length >= 6 && prevSet.has(t)) {
-      lastOverlapIdx = i;
+    if (t.length < 4) continue;
+    if (prevMap.has(t)) {
+      const prevY = prevMap.get(t);
+      if (Math.abs(nextLines[i].y - prevY) <= 18) samePosCount++;
+      else shiftedCount++;
+      if (t.length >= 6) lastOverlapIdx = i;
+    } else {
+      newCount++;
     }
   }
 
-  const candidates = lastOverlapIdx >= 0 && lastOverlapIdx < nextLines.length - 1
-    ? nextLines.slice(lastOverlapIdx + 1)
-    : (nextLines || []).filter(l => {
-        const t = normLine(l.text);
-        return t.length >= 4 && !prevSet.has(t);
-      });
+  const totalNext = Math.max(1, nextMeaningful.length);
+  const sameRatio = samePosCount / totalNext;
+  const screenChanged = !(sameRatio >= 0.72 && newCount <= 1 && shiftedCount <= 1);
 
-  const meaningful = candidates.filter(l => normLine(l.text).length >= 4);
-  return {
-    hasMore: meaningful.length >= 2 || candidates.reduce((acc, l) => acc + l.text.length, 0) >= 25,
-    newLines: candidates
-  };
+  if (!screenChanged) {
+    return { screenChanged: false, hasMore: false, newLines: [] };
+  }
+
+  let newLines;
+  if (lastOverlapIdx >= 0 && lastOverlapIdx < nextLines.length - 1) {
+    newLines = nextLines.slice(lastOverlapIdx + 1);
+  } else if (lastOverlapIdx === -1) {
+    // User scrolled past entire previous page — read everything currently visible
+    newLines = nextLines;
+  } else {
+    newLines = nextLines.filter(l => {
+      const t = normLine(l.text);
+      return t.length >= 4 && !prevMap.has(t);
+    });
+  }
+
+  const meaningfulNew = newLines.filter(l => normLine(l.text).length >= 4);
+  const hasMore = meaningfulNew.length >= 2 || newLines.reduce((acc, l) => acc + l.text.length, 0) >= 25;
+  return { screenChanged: true, hasMore, newLines };
+}
+
+function findNewLinesAfterScroll(prevLines, nextLines) {
+  return analyzeScreenChange(prevLines, nextLines);
 }
 
 module.exports = {
@@ -378,5 +416,6 @@ module.exports = {
   getMainCropRect,
   buildVerbatimTimeline,
   buildAnchoredTimeline,
-  findNewLinesAfterScroll
+  findNewLinesAfterScroll,
+  analyzeScreenChange
 };

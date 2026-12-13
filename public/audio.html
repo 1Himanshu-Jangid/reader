@@ -177,6 +177,10 @@ window.sunooOverlay.onAudioCmd((msg) => {
     playbackRate = Math.max(0.5, Math.min(2.5, Number(msg.rate) || 1.0));
     if (currentAudio) currentAudio.playbackRate = playbackRate;
     if (preloadedAudio) preloadedAudio.playbackRate = playbackRate;
+  } else if (msg.cmd === 'pause_visuals') {
+    moveMouse = false;
+    showHighlight = false;
+    window.sunooOverlay.emitHighlight({ visible: false });
   } else if (msg.cmd === 'stop') {
     activeToken++;
     stopAll();

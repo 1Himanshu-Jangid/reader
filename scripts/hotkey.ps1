@@ -9,17 +9,26 @@ using System.Runtime.InteropServices;
 
 public class ShiftListener {
     private const int WH_KEYBOARD_LL = 13;
+    private const int WH_MOUSE_LL = 14;
     private const int WM_KEYDOWN = 0x0100;
     private const int WM_KEYUP = 0x0101;
     private const int WM_SYSKEYDOWN = 0x0104;
     private const int WM_SYSKEYUP = 0x0105;
+    private const int WM_MOUSEWHEEL = 0x020A;
+    private const int WM_MOUSEHWHEEL = 0x020E;
     private const uint VK_SHIFT = 0x10;
     private const uint VK_LSHIFT = 0xA0;
     private const uint VK_RSHIFT = 0xA1;
+    private const uint VK_PRIOR = 0x21;
+    private const uint VK_NEXT = 0x22;
+    private const uint VK_UP = 0x26;
+    private const uint VK_DOWN = 0x28;
 
-    private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
-    private static LowLevelKeyboardProc _proc = HookCallback;
-    private static IntPtr _hookID = IntPtr.Zero;
+    private delegate IntPtr LowLevelProc(int nCode, IntPtr wParam, IntPtr lParam);
+    private static LowLevelProc _kbProc = HookCallback;
+    private static LowLevelProc _msProc = MouseCallback;
+    private static IntPtr _kbHookID = IntPtr.Zero;
+    private static IntPtr _msHookID = IntPtr.Zero;
 
     private static int _mode = 0; // 0 = any, 1 = right only, 2 = left only
     private static bool _isDown = false;
@@ -28,6 +37,7 @@ public class ShiftListener {
     private static long _downTick = 0;
     private static long _firstTapUpTick = 0;
     private static bool _secondTapCandidate = false;
+    private static long _lastScrollEmitTick = 0;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct KBDLLHOOKSTRUCT {
@@ -40,8 +50,9 @@ public class ShiftListener {
 
     public static void Run(int mode) {
         _mode = mode;
-        _hookID = SetHook(_proc);
-        if (_hookID == IntPtr.Zero) {
+        _kbHookID = SetHook(WH_KEYBOARD_LL, _kbProc);
+        _msHookID = SetHook(WH_MOUSE_LL, _msProc);
+        if (_kbHookID == IntPtr.Zero) {
             Console.Error.WriteLine("HOOK_FAILED:" + Marshal.GetLastWin32Error());
             return;
         }
@@ -52,7 +63,17 @@ public class ShiftListener {
             TranslateMessage(ref msg);
             DispatchMessage(ref msg);
         }
-        UnhookWindowsHookEx(_hookID);
+        if (_kbHookID != IntPtr.Zero) UnhookWindowsHookEx(_kbHookID);
+        if (_msHookID != IntPtr.Zero) UnhookWindowsHookEx(_msHookID);
+    }
+
+    private static void EmitScrolled() {
+        long now = Environment.TickCount & 0x7FFFFFFF;
+        if (Math.Abs(now - _lastScrollEmitTick) >= 250) {
+            _lastScrollEmitTick = now;
+            Console.WriteLine("USER_SCROLLED");
+            Console.Out.Flush();
+        }
     }
 
     private static bool IsTargetShift(uint vk) {
@@ -61,11 +82,21 @@ public class ShiftListener {
         return vk == VK_LSHIFT || vk == VK_RSHIFT || vk == VK_SHIFT;
     }
 
-    private static IntPtr SetHook(LowLevelKeyboardProc proc) {
+    private static IntPtr SetHook(int idHook, LowLevelProc proc) {
         using (Process curProcess = Process.GetCurrentProcess())
         using (ProcessModule curModule = curProcess.MainModule) {
-            return SetWindowsHookEx(WH_KEYBOARD_LL, proc, GetModuleHandle(curModule.ModuleName), 0);
+            return SetWindowsHookEx(idHook, proc, GetModuleHandle(curModule.ModuleName), 0);
         }
+    }
+
+    private static IntPtr MouseCallback(int nCode, IntPtr wParam, IntPtr lParam) {
+        if (nCode >= 0) {
+            int msg = wParam.ToInt32();
+            if (msg == WM_MOUSEWHEEL || msg == WM_MOUSEHWHEEL) {
+                EmitScrolled();
+            }
+        }
+        return CallNextHookEx(_msHookID, nCode, wParam, lParam);
     }
 
     private static IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam) {
@@ -111,10 +142,13 @@ public class ShiftListener {
                     _otherKeyPressed = true;
                     _firstTapUpTick = 0;
                     _secondTapCandidate = false;
+                    if (kbd.vkCode == VK_PRIOR || kbd.vkCode == VK_NEXT || kbd.vkCode == VK_UP || kbd.vkCode == VK_DOWN) {
+                        EmitScrolled();
+                    }
                 }
             }
         }
-        return CallNextHookEx(_hookID, nCode, wParam, lParam);
+        return CallNextHookEx(_kbHookID, nCode, wParam, lParam);
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -129,7 +163,7 @@ public class ShiftListener {
     }
 
     [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
-    private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+    private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelProc lpfn, IntPtr hMod, uint dwThreadId);
 
     [DllImport("user32.dll", CharSet = CharSet.Auto, SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

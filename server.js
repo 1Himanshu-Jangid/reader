@@ -19,7 +19,7 @@ const {
 } = require('./services/tts');
 const { explainScreenImage, explainPdfChunk, askFollowUp, testApiKey } = require('./services/gemini');
 const { extractPdfPages } = require('./services/pdf');
-const { getContentLines, getMainCropRect, buildVerbatimTimeline, buildAnchoredTimeline, findNewLinesAfterScroll } = require('./services/mouseTimeline');
+const { getContentLines, getMainCropRect, buildVerbatimTimeline, buildAnchoredTimeline, analyzeScreenChange } = require('./services/mouseTimeline');
 
 const PORT = process.env.PORT || 4789;
 const HOST = '127.0.0.1';
@@ -78,6 +78,7 @@ let nativePlayToken = 0;
 let nativeDoneResolvers = new Map();
 let isNativePlaying = false;
 let isNativePaused = false;
+let userScrolledDuringClip = false;
 let currentSpeedRatio = 1.0;
 let screenTriggerToken = 0;
 let hotkeyStatus = 'stopped';
@@ -473,6 +474,14 @@ function startHotkeyListener() {
         broadcast({ type: 'hotkey_status', status: hotkeyStatus });
       } else if (msg === 'SINGLE_SHIFT') {
         writeLog('Single shift tap detected');
+      } else if (msg === 'USER_SCROLLED') {
+        if (isNativePlaying) {
+          userScrolledDuringClip = true;
+          emitHighlight({ visible: false });
+          if (process.env.SUNOO_EMBEDDED === '1') {
+            serverEvents.emit('audio_cmd', { cmd: 'pause_visuals' });
+          }
+        }
       } else if (msg === 'DOUBLE_SHIFT' || msg === 'DOUBLE_RSHIFT') {
         writeLog('Hotkey triggered: ' + msg);
         if (isNativePlaying || nativeAudioProc || isCapturingScreen) {
@@ -645,6 +654,7 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
   let prevContentLines = [];
   let prevSpokenSummary = '';
   let origFgWin = null;
+  let preCaptured = null;
 
   try {
     const maxScreens = playNatively ? 40 : 1;
@@ -657,38 +667,51 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
         throw new Error('Please add your Gemini API key in Settings first.');
       }
 
-      setStatus('capturing', screenIdx === 0 ? 'Capturing screen...' : 'Scrolling to next lines...');
-      writeLog(screenIdx === 0 ? 'Capturing screen...' : `Capturing scrolled screen #${screenIdx + 1}...`);
-      const { base64, resolution, fgWin } = await captureScreenPng();
-      if (myToken !== screenTriggerToken) break;
+      userScrolledDuringClip = false;
 
-      if (screenIdx === 0 && fgWin && !/^sunoo$/i.test(String(fgWin.fgTitle || '').trim())) {
-        origFgWin = fgWin;
+      let cap, ocrData, allContentLines, linesToRead;
+      if (preCaptured) {
+        cap = preCaptured.cap;
+        ocrData = preCaptured.ocrData;
+        allContentLines = preCaptured.allContentLines;
+        linesToRead = preCaptured.linesToRead;
+        preCaptured = null;
+      } else {
+        setStatus('capturing', screenIdx === 0 ? 'Capturing screen...' : 'Reading next lines...');
+        writeLog(screenIdx === 0 ? 'Capturing screen...' : `Capturing scrolled screen #${screenIdx + 1}...`);
+        cap = await captureScreenPng();
+        if (myToken !== screenTriggerToken) break;
+
+        if (screenIdx === 0 && cap.fgWin && !/^sunoo$/i.test(String(cap.fgWin.fgTitle || '').trim())) {
+          origFgWin = cap.fgWin;
+        }
+
+        ocrData = await extractScreenOcr(SCREEN_PATH);
+        if (myToken !== screenTriggerToken) break;
+        const targetWin = origFgWin || cap.fgWin;
+        allContentLines = getContentLines(ocrData, targetWin);
+
+        if (screenIdx > 0) {
+          const diff = analyzeScreenChange(prevContentLines, allContentLines);
+          if (!diff.hasMore) {
+            writeLog('Reached end of scrollable content. Stopping auto-scroll.');
+            playBeep(660, 70);
+            setStatus('idle', 'Finished reading');
+            break;
+          }
+          linesToRead = diff.newLines;
+        } else {
+          linesToRead = allContentLines;
+        }
       }
-      const targetWin = origFgWin || fgWin;
 
-      const ocrData = await extractScreenOcr(SCREEN_PATH);
-      if (myToken !== screenTriggerToken) break;
-      const allContentLines = getContentLines(ocrData, targetWin);
+      const { base64, resolution, fgWin } = cap;
+      const targetWin = origFgWin || fgWin;
       const cropRect = getMainCropRect(allContentLines, ocrData, targetWin);
       const croppedBase64 = await cropScreenPng(cropRect);
       if (myToken !== screenTriggerToken) break;
       const imageForAi = croppedBase64 || base64;
-      writeLog(`Main content area: ${cropRect.w}x${cropRect.h} at (${cropRect.x},${cropRect.y}), lines=${allContentLines.length}, fg="${targetWin?.fgTitle || ''}"`);
-
-      let linesToRead = [];
-      if (screenIdx > 0) {
-        const diff = findNewLinesAfterScroll(prevContentLines, allContentLines);
-        if (!diff.hasMore) {
-          writeLog('Reached end of scrollable content. Stopping auto-scroll.');
-          playBeep(660, 70);
-          setStatus('idle', 'Finished reading');
-          break;
-        }
-        linesToRead = diff.newLines;
-      } else {
-        linesToRead = allContentLines;
-      }
+      writeLog(`Main content area: ${cropRect.w}x${cropRect.h} at (${cropRect.x},${cropRect.y}), lines=${allContentLines.length}, readLines=${linesToRead.length}, fg="${targetWin?.fgTitle || ''}"`);
 
       prevContentLines = allContentLines;
 
@@ -785,13 +808,38 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
       const latestCfg = loadConfig();
       if (!latestCfg.autoScrollScreen) break;
 
-      const scrollPt = getMedianScrollPoint(allContentLines, ocrData);
-      const targetHwnd = origFgWin?.fgHwnd || 0;
-      writeLog(`Auto-scrolling down at (${scrollPt.x}, ${scrollPt.y}) hwnd=${targetHwnd}...`);
-      await new Promise(r => setTimeout(r, 350));
+      // Check current screen BEFORE auto-scrolling so manual user scrolling is respected
+      setStatus('capturing', 'Checking next lines...');
+      const checkCap = await captureScreenPng();
       if (myToken !== screenTriggerToken) break;
-      await scrollScreenDown(scrollPt.x, scrollPt.y, 7, targetHwnd);
-      await new Promise(r => setTimeout(r, 500));
+      const checkOcr = await extractScreenOcr(SCREEN_PATH);
+      if (myToken !== screenTriggerToken) break;
+      const checkWin = origFgWin || checkCap.fgWin;
+      const checkLines = getContentLines(checkOcr, checkWin);
+      const checkDiff = analyzeScreenChange(prevContentLines, checkLines);
+
+      if (userScrolledDuringClip || checkDiff.screenChanged) {
+        writeLog(`User already scrolled manually (scrolledFlag=${userScrolledDuringClip}, changed=${checkDiff.screenChanged}). Continuing from current view without extra scroll.`);
+        if (!checkDiff.hasMore) {
+          playBeep(660, 70);
+          setStatus('idle', 'Finished reading');
+          break;
+        }
+        preCaptured = {
+          cap: checkCap,
+          ocrData: checkOcr,
+          allContentLines: checkLines,
+          linesToRead: checkDiff.newLines
+        };
+      } else {
+        const scrollPt = getMedianScrollPoint(allContentLines, ocrData);
+        const targetHwnd = origFgWin?.fgHwnd || 0;
+        writeLog(`Auto-scrolling down at (${scrollPt.x}, ${scrollPt.y}) hwnd=${targetHwnd}...`);
+        await new Promise(r => setTimeout(r, 300));
+        if (myToken !== screenTriggerToken) break;
+        await scrollScreenDown(scrollPt.x, scrollPt.y, 7, targetHwnd);
+        await new Promise(r => setTimeout(r, 500));
+      }
     }
 
     if (myToken === screenTriggerToken && !isNativePlaying) {
