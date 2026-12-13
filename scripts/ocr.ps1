@@ -2,7 +2,13 @@ param(
     [Parameter(Mandatory=$true)][string]$ImagePath
 )
 
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
+
+function Clean-OcrText([string]$s) {
+    if ([string]::IsNullOrEmpty($s)) { return "" }
+    return ([regex]::Replace($s, '[\x00-\x1F\x7F]', ' ')).Trim()
+}
 
 $asTaskGeneric = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
     $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
@@ -53,7 +59,7 @@ foreach ($line in $ocr.Lines) {
         if (($rx + $rw) -gt $maxX) { $maxX = $rx + $rw }
         if (($ry + $rh) -gt $maxY) { $maxY = $ry + $rh }
         $words += [PSCustomObject]@{
-            text = $w.Text
+            text = (Clean-OcrText $w.Text)
             x = [int][Math]::Round($r.X + ($r.Width / 2))
             y = [int][Math]::Round($r.Y + ($r.Height / 2))
             bx = $rx
@@ -67,7 +73,7 @@ foreach ($line in $ocr.Lines) {
         $last = $words[$words.Count - 1]
         $lines += [PSCustomObject]@{
             lineNumber = $idx
-            text = $line.Text
+            text = (Clean-OcrText $line.Text)
             y = $first.y
             startX = $first.x
             endX = $last.x

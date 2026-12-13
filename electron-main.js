@@ -157,6 +157,7 @@ function createPillWindow() {
     frame: false,
     alwaysOnTop: true,
     skipTaskbar: true,
+    focusable: false,
     resizable: false,
     hasShadow: false,
     show: false,

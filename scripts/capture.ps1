@@ -36,16 +36,17 @@ public class ScreenWinHelper {
         StringBuilder sb = new StringBuilder(256);
         if (hwnd != IntPtr.Zero) GetWindowText(hwnd, sb, 256);
         string title = sb.ToString().Replace("\\", "\\\\").Replace("\"", "\\\"");
+        long hwndVal = hwnd.ToInt64();
 
         if (!ok || (r.Right - r.Left) < 200 || (r.Bottom - r.Top) < 150) {
-            return "{\"width\":" + screenW + ",\"height\":" + screenH + ",\"fgX\":0,\"fgY\":0,\"fgW\":" + screenW + ",\"fgH\":" + screenH + ",\"fgTitle\":\"" + title + "\"}";
+            return "{\"width\":" + screenW + ",\"height\":" + screenH + ",\"fgX\":0,\"fgY\":0,\"fgW\":" + screenW + ",\"fgH\":" + screenH + ",\"fgHwnd\":" + hwndVal + ",\"fgTitle\":\"" + title + "\"}";
         }
 
         int x = Math.Max(0, r.Left);
         int y = Math.Max(0, r.Top);
         int right = Math.Min(screenW, r.Right);
         int bottom = Math.Min(screenH, r.Bottom);
-        return "{\"width\":" + screenW + ",\"height\":" + screenH + ",\"fgX\":" + x + ",\"fgY\":" + y + ",\"fgW\":" + Math.Max(200, right - x) + ",\"fgH\":" + Math.Max(150, bottom - y) + ",\"fgTitle\":\"" + title + "\"}";
+        return "{\"width\":" + screenW + ",\"height\":" + screenH + ",\"fgX\":" + x + ",\"fgY\":" + y + ",\"fgW\":" + Math.Max(200, right - x) + ",\"fgH\":" + Math.Max(150, bottom - y) + ",\"fgHwnd\":" + hwndVal + ",\"fgTitle\":\"" + title + "\"}";
     }
 }
 "@

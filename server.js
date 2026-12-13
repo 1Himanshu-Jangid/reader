@@ -583,12 +583,17 @@ function extractScreenOcr(imagePath) {
     execFile(
       'powershell.exe',
       ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', OCR_SCRIPT, '-ImagePath', imagePath],
-      { windowsHide: true, timeout: 8000, maxBuffer: 4 * 1024 * 1024 },
-      (err, stdout) => {
-        if (err || !stdout) return resolve(null);
+      { encoding: 'utf8', windowsHide: true, timeout: 10000, maxBuffer: 6 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        if (err || !stdout) {
+          writeLog(`OCR exec error: ${err ? err.message : 'empty stdout'} ${stderr || ''}`);
+          return resolve(null);
+        }
         try {
-          resolve(JSON.parse(stdout.trim()));
-        } catch (_) {
+          const safe = stdout.replace(/[\x00-\x1F\x7F]/g, ' ').trim();
+          resolve(JSON.parse(safe));
+        } catch (parseErr) {
+          writeLog(`OCR JSON parse error: ${parseErr.message}`);
           resolve(null);
         }
       }
@@ -596,11 +601,17 @@ function extractScreenOcr(imagePath) {
   });
 }
 
-function scrollScreenDown(x = -1, y = -1, notches = 6) {
+function scrollScreenDown(x = -1, y = -1, notches = 7, hwnd = 0) {
   return new Promise((resolve) => {
     execFile(
       'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCROLL_SCRIPT, '-X', String(x), '-Y', String(y), '-Notches', String(notches)],
+      [
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCROLL_SCRIPT,
+        '-X', String(x),
+        '-Y', String(y),
+        '-Notches', String(notches),
+        '-Hwnd', String(hwnd || 0)
+      ],
       { windowsHide: true, timeout: 6000 },
       () => resolve()
     );
@@ -633,6 +644,7 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
   let firstItem = null;
   let prevContentLines = [];
   let prevSpokenSummary = '';
+  let origFgWin = null;
 
   try {
     const maxScreens = playNatively ? 40 : 1;
@@ -650,14 +662,19 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
       const { base64, resolution, fgWin } = await captureScreenPng();
       if (myToken !== screenTriggerToken) break;
 
+      if (screenIdx === 0 && fgWin && !/^sunoo$/i.test(String(fgWin.fgTitle || '').trim())) {
+        origFgWin = fgWin;
+      }
+      const targetWin = origFgWin || fgWin;
+
       const ocrData = await extractScreenOcr(SCREEN_PATH);
       if (myToken !== screenTriggerToken) break;
-      const allContentLines = getContentLines(ocrData, fgWin);
-      const cropRect = getMainCropRect(allContentLines, ocrData, fgWin);
+      const allContentLines = getContentLines(ocrData, targetWin);
+      const cropRect = getMainCropRect(allContentLines, ocrData, targetWin);
       const croppedBase64 = await cropScreenPng(cropRect);
       if (myToken !== screenTriggerToken) break;
       const imageForAi = croppedBase64 || base64;
-      writeLog(`Main content area: ${cropRect.w}x${cropRect.h} at (${cropRect.x},${cropRect.y}), lines=${allContentLines.length}, fg="${fgWin?.fgTitle || ''}"`);
+      writeLog(`Main content area: ${cropRect.w}x${cropRect.h} at (${cropRect.x},${cropRect.y}), lines=${allContentLines.length}, fg="${targetWin?.fgTitle || ''}"`);
 
       let linesToRead = [];
       if (screenIdx > 0) {
@@ -665,6 +682,7 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
         if (!diff.hasMore) {
           writeLog('Reached end of scrollable content. Stopping auto-scroll.');
           playBeep(660, 70);
+          setStatus('idle', 'Finished reading');
           break;
         }
         linesToRead = diff.newLines;
@@ -768,13 +786,17 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
       if (!latestCfg.autoScrollScreen) break;
 
       const scrollPt = getMedianScrollPoint(allContentLines, ocrData);
-      writeLog(`Auto-scrolling down at (${scrollPt.x}, ${scrollPt.y})...`);
+      const targetHwnd = origFgWin?.fgHwnd || 0;
+      writeLog(`Auto-scrolling down at (${scrollPt.x}, ${scrollPt.y}) hwnd=${targetHwnd}...`);
       await new Promise(r => setTimeout(r, 350));
       if (myToken !== screenTriggerToken) break;
-      await scrollScreenDown(scrollPt.x, scrollPt.y, 6);
-      await new Promise(r => setTimeout(r, 450));
+      await scrollScreenDown(scrollPt.x, scrollPt.y, 7, targetHwnd);
+      await new Promise(r => setTimeout(r, 500));
     }
 
+    if (myToken === screenTriggerToken && !isNativePlaying) {
+      setStatus('idle', 'Ready');
+    }
     return firstItem;
   } catch (err) {
     if (myToken === screenTriggerToken) {

@@ -1,8 +1,8 @@
 const STYLE_PROMPTS = {
   simple:
-    'Use simple, clear, everyday English that is easy to understand when listening aloud. Avoid heavy jargon—if a technical term appears, explain what it means right away in plain words.',
+    'Explain what is written on screen in very simple, clear, everyday words so anyone can understand immediately. Do not just read difficult sentences verbatim—translate complex ideas and technical terms into plain, easy spoken English with quick examples.',
   super_simple:
-    'Explain everything in super simple words, as if explaining to a beginner or teenager. Break complex ideas into short, friendly sentences with relatable everyday examples.',
+    'Act like a friendly, patient teacher explaining what is written here to a complete beginner. Break every concept down into super simple everyday words and relatable real-life examples while still covering every single detail.',
   hinglish:
     'Explain in friendly, simple Indian English with light conversational Hinglish touches where natural (for example "basically", "matlab", "yaani") so it feels like a helpful Indian friend explaining it to you.',
   verbatim:
