@@ -19,14 +19,16 @@ const {
 } = require('./services/tts');
 const { explainScreenImage, explainPdfChunk, askFollowUp, testApiKey } = require('./services/gemini');
 const { extractPdfPages } = require('./services/pdf');
-const { getContentLines, buildVerbatimTimeline, buildAnchoredTimeline, findNewLinesAfterScroll } = require('./services/mouseTimeline');
+const { getContentLines, getMainCropRect, buildVerbatimTimeline, buildAnchoredTimeline, findNewLinesAfterScroll } = require('./services/mouseTimeline');
 
 const PORT = process.env.PORT || 4789;
 const HOST = '127.0.0.1';
 const TEMP_DIR = path.join(__dirname, 'temp');
 const SCREEN_PATH = path.join(TEMP_DIR, 'screen.png');
+const CROPPED_SCREEN_PATH = path.join(TEMP_DIR, 'screen-cropped.png');
 const HOTKEY_SCRIPT = path.join(__dirname, 'scripts', 'hotkey.ps1');
 const CAPTURE_SCRIPT = path.join(__dirname, 'scripts', 'capture.ps1');
+const CROP_SCRIPT = path.join(__dirname, 'scripts', 'crop.ps1');
 const OCR_SCRIPT = path.join(__dirname, 'scripts', 'ocr.ps1');
 const SCROLL_SCRIPT = path.join(__dirname, 'scripts', 'scroll-down.ps1');
 const PLAY_AUDIO_SCRIPT = path.join(__dirname, 'scripts', 'play-audio.ps1');
@@ -463,11 +465,45 @@ function captureScreenPng() {
         if (!fs.existsSync(SCREEN_PATH)) {
           return reject(new Error('Screenshot file was not created.'));
         }
+        let fgWin = null;
+        try {
+          fgWin = JSON.parse((stdout || '').trim());
+        } catch (_) {}
         const buf = fs.readFileSync(SCREEN_PATH);
         resolve({
           base64: buf.toString('base64'),
-          resolution: (stdout || '').trim()
+          resolution: fgWin ? `${fgWin.width}x${fgWin.height}` : (stdout || '').trim(),
+          fgWin
         });
+      }
+    );
+  });
+}
+
+function cropScreenPng(rect) {
+  return new Promise((resolve) => {
+    if (!rect || rect.w < 60 || rect.h < 60) {
+      return resolve(null);
+    }
+    execFile(
+      'powershell.exe',
+      [
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', CROP_SCRIPT,
+        '-InPath', SCREEN_PATH,
+        '-OutPath', CROPPED_SCREEN_PATH,
+        '-X', String(rect.x),
+        '-Y', String(rect.y),
+        '-W', String(rect.w),
+        '-H', String(rect.h)
+      ],
+      { windowsHide: true, timeout: 6000 },
+      (err) => {
+        if (err || !fs.existsSync(CROPPED_SCREEN_PATH)) return resolve(null);
+        try {
+          resolve(fs.readFileSync(CROPPED_SCREEN_PATH).toString('base64'));
+        } catch (_) {
+          resolve(null);
+        }
       }
     );
   });
@@ -542,19 +578,19 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
 
       setStatus('capturing', screenIdx === 0 ? 'Capturing screen...' : 'Scrolling to next lines...');
       writeLog(screenIdx === 0 ? 'Capturing screen...' : `Capturing scrolled screen #${screenIdx + 1}...`);
-      const { base64, resolution } = await captureScreenPng();
+      const { base64, resolution, fgWin } = await captureScreenPng();
       if (myToken !== screenTriggerToken) break;
 
-      let ocrData = null;
-      let allContentLines = [];
+      const ocrData = await extractScreenOcr(SCREEN_PATH);
+      if (myToken !== screenTriggerToken) break;
+      const allContentLines = getContentLines(ocrData, fgWin);
+      const cropRect = getMainCropRect(allContentLines, ocrData, fgWin);
+      const croppedBase64 = await cropScreenPng(cropRect);
+      if (myToken !== screenTriggerToken) break;
+      const imageForAi = croppedBase64 || base64;
+      writeLog(`Main content area: ${cropRect.w}x${cropRect.h} at (${cropRect.x},${cropRect.y}), lines=${allContentLines.length}, fg="${fgWin?.fgTitle || ''}"`);
+
       let linesToRead = [];
-
-      if (cfg.mouseFollow || cfg.highlightOverlay || cfg.style === 'verbatim' || cfg.autoScrollScreen) {
-        ocrData = await extractScreenOcr(SCREEN_PATH);
-        if (myToken !== screenTriggerToken) break;
-        allContentLines = getContentLines(ocrData);
-      }
-
       if (screenIdx > 0) {
         const diff = findNewLinesAfterScroll(prevContentLines, allContentLines);
         if (!diff.hasMore) {
@@ -584,11 +620,11 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
         if (!cfg.apiKey) {
           throw new Error('Please add your Gemini API key in Settings first.');
         }
-        setStatus('thinking', screenIdx === 0 ? 'Understanding screen...' : 'Reading newly scrolled lines...');
+        setStatus('thinking', screenIdx === 0 ? 'Understanding main content...' : 'Reading newly scrolled lines...');
         const result = await explainScreenImage({
           apiKey: cfg.apiKey,
           model: cfg.model,
-          imageBase64: base64,
+          imageBase64: imageForAi,
           style: cfg.style,
           language: cfg.language,
           podcastMode: Boolean(cfg.podcastMode),
@@ -607,13 +643,14 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
 
       let audioUrl = '';
       let donePromise = Promise.resolve(false);
+      const filteredOcrData = ocrData ? { ...ocrData, lines: allContentLines } : null;
       if (playNatively) {
         const playback = await playBlocksStreamingNatively(blocks, {
           language: cfg.language,
           voiceGender: cfg.voiceGender,
           podcastMode: Boolean(cfg.podcastMode),
           rate: cfg.speechRate,
-          ocrData,
+          ocrData: filteredOcrData,
           mouseFollow: Boolean(cfg.mouseFollow),
           highlightOverlay: Boolean(cfg.highlightOverlay),
           mouseGranularity: cfg.mouseGranularity || 'word',

@@ -2,10 +2,103 @@ function normWord(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
-function getContentLines(ocrData) {
+function getContentLines(ocrData, fgWin = null) {
   if (!ocrData || !Array.isArray(ocrData.lines)) return [];
-  const maxY = (ocrData.height || 1080) - 48;
-  return ocrData.lines.filter(l => l.y > 0 && l.y < maxY && Array.isArray(l.words) && l.words.length > 0);
+  const screenW = ocrData.width || 1920;
+  const screenH = ocrData.height || 1080;
+
+  let winLeft = 0;
+  let winTop = 0;
+  let winRight = screenW;
+  let winBottom = screenH - 52;
+
+  const isSunooWindow = fgWin && /^sunoo$/i.test(String(fgWin.fgTitle || '').trim());
+  if (fgWin && !isSunooWindow && fgWin.fgW >= 300 && fgWin.fgH >= 200) {
+    winLeft = Math.max(0, fgWin.fgX || 0);
+    winTop = Math.max(0, fgWin.fgY || 0);
+    winRight = Math.min(screenW, winLeft + fgWin.fgW);
+    winBottom = Math.min(screenH - 52, winTop + fgWin.fgH);
+  }
+
+  const winW = Math.max(300, winRight - winLeft);
+  const inWindow = ocrData.lines.filter(l => {
+    if (!Array.isArray(l.words) || !l.words.length) return false;
+    const cx = Math.round((l.startX + l.endX) / 2);
+    return cx >= winLeft && cx <= winRight && l.y >= winTop && l.y <= winBottom;
+  });
+
+  if (!inWindow.length) return [];
+
+  // Strip top browser tabs, URL bar, bookmarks bar, or PDF toolbar (~118px from top of window)
+  const topCutoff = winTop + 118;
+  const belowChrome = inWindow.filter(l => l.y >= topCutoff);
+  const pool = belowChrome.length >= 3 ? belowChrome : inWindow;
+
+  // Detect and exclude narrow left sidebar (browser bookmarks, chat list, YouTube nav, PDF thumbnails)
+  const sidebarCutoff = winLeft + Math.min(340, Math.round(winW * 0.23));
+  const leftOnly = pool.filter(l => l.endX <= sidebarCutoff);
+  const rightOrWide = pool.filter(l => l.endX > sidebarCutoff);
+
+  if (leftOnly.length > 0 && rightOrWide.length >= 3) {
+    const avgLeftWords = leftOnly.reduce((a, l) => a + l.words.length, 0) / leftOnly.length;
+    const clearlySeparated = rightOrWide.filter(l => l.startX >= sidebarCutoff - 20).length >= Math.ceil(rightOrWide.length * 0.65);
+    if (clearlySeparated || avgLeftWords <= 4.5) {
+      return rightOrWide;
+    }
+  }
+
+  return pool;
+}
+
+function getMainCropRect(lines, ocrData, fgWin = null) {
+  const screenW = ocrData?.width || 1920;
+  const screenH = ocrData?.height || 1080;
+
+  let winLeft = 0;
+  let winTop = 0;
+  let winRight = screenW;
+  let winBottom = screenH - 52;
+
+  const isSunooWindow = fgWin && /^sunoo$/i.test(String(fgWin.fgTitle || '').trim());
+  if (fgWin && !isSunooWindow && fgWin.fgW >= 300 && fgWin.fgH >= 200) {
+    winLeft = Math.max(0, fgWin.fgX || 0);
+    winTop = Math.max(0, fgWin.fgY || 0);
+    winRight = Math.min(screenW, winLeft + fgWin.fgW);
+    winBottom = Math.min(screenH - 52, winTop + fgWin.fgH);
+  }
+
+  if (!lines || !lines.length) {
+    const topY = Math.min(winBottom - 100, winTop + 90);
+    return { x: winLeft, y: topY, w: Math.max(200, winRight - winLeft), h: Math.max(150, winBottom - topY) };
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = 0;
+  let maxY = 0;
+
+  for (const l of lines) {
+    const lx = l.bx ?? l.startX;
+    const ly = l.by ?? (l.y - 12);
+    const rx = (l.bx !== undefined && l.bw !== undefined) ? (l.bx + l.bw) : l.endX;
+    const by = (l.by !== undefined && l.bh !== undefined) ? (l.by + l.bh) : (l.y + 12);
+    if (lx < minX) minX = lx;
+    if (ly < minY) minY = ly;
+    if (rx > maxX) maxX = rx;
+    if (by > maxY) maxY = by;
+  }
+
+  const x = Math.max(winLeft, minX - 24);
+  const y = Math.max(winTop + 114, minY - 16);
+  const right = Math.min(winRight, Math.max(x + 240, maxX + 28));
+  const bottom = Math.min(winBottom, Math.max(y + 180, maxY + 28));
+
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    w: Math.round(right - x),
+    h: Math.round(bottom - y)
+  };
 }
 
 function buildVerbatimTimeline({ wordTimings, ocrData, granularity = 'word' }) {
@@ -191,6 +284,7 @@ function findNewLinesAfterScroll(prevLines, nextLines) {
 
 module.exports = {
   getContentLines,
+  getMainCropRect,
   buildVerbatimTimeline,
   buildAnchoredTimeline,
   findNewLinesAfterScroll

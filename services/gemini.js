@@ -154,8 +154,8 @@ async function explainScreenImage({
   const basePrompt = isContinuation
     ? `The screen just scrolled down to show more text. ${previousContext ? `Previous context: ${previousContext.slice(-350)}. ` : ''}Continue smoothly without repeating earlier content or saying hello. Explain ONLY the newly scrolled lines listed below without skipping any point.`
     : (customCommand && customCommand.trim()
-      ? `Follow the user's command: "${customCommand.trim()}". Read and explain the main content visible on the screen thoroughly without missing important details. Ignore tiny OS taskbar/window chrome unless relevant.`
-      : 'Look at what is visible on this screen (such as a PDF page, article, slides, code, or notes). Explain everything in the main content area thoroughly in simple words without skipping any point.');
+      ? `Follow the user's command: "${customCommand.trim()}". Read and explain ONLY the main document, article, or content shown here in simple words. Ignore any app menus, browser chrome, sidebars, icons, or window borders.`
+      : 'Read and explain ONLY the main document, article, PDF page, or core content visible here in simple, easy-to-understand words while covering every point completely. Strictly ignore any UI navigation, sidebars, menus, tabs, buttons, or window borders.');
 
   const raw = await callGemini({
     apiKey,
