@@ -17,7 +17,6 @@ const MOUSE_DAEMON_SCRIPT = path.join(__dirname, 'scripts', 'mouse-daemon.ps1');
 const APP_URL = 'http://127.0.0.1:4789';
 
 let mainWindow = null;
-let highlightWindow = null;
 let pillWindow = null;
 let audioWindow = null;
 let mouseDaemonProc = null;
@@ -111,36 +110,6 @@ function createWindow() {
   });
 }
 
-function createHighlightOverlay() {
-  if (highlightWindow && !highlightWindow.isDestroyed()) return;
-  const disp = screen.getPrimaryDisplay();
-  const b = disp.bounds;
-
-  highlightWindow = new BrowserWindow({
-    x: b.x,
-    y: b.y,
-    width: b.width,
-    height: b.height,
-    transparent: true,
-    frame: false,
-    alwaysOnTop: true,
-    skipTaskbar: true,
-    focusable: false,
-    hasShadow: false,
-    resizable: false,
-    show: false,
-    webPreferences: {
-      preload: PRELOAD_PATH,
-      contextIsolation: true,
-      nodeIntegration: false
-    }
-  });
-
-  highlightWindow.setAlwaysOnTop(true, 'screen-saver');
-  highlightWindow.setIgnoreMouseEvents(true);
-  highlightWindow.loadURL(`${APP_URL}/overlay.html`);
-}
-
 function createPillWindow() {
   if (pillWindow && !pillWindow.isDestroyed()) return;
   const disp = screen.getPrimaryDisplay();
@@ -178,32 +147,6 @@ function createPillWindow() {
       speedRatio: cfg.speechSpeed || 1.05
     });
   });
-}
-
-function sendHighlightRect(rect) {
-  const cfg = loadConfig();
-  if (!cfg.highlightOverlay || !rect || !rect.visible) {
-    if (highlightWindow && !highlightWindow.isDestroyed()) {
-      highlightWindow.webContents.send('highlight', { visible: false });
-      highlightWindow.hide();
-    }
-    return;
-  }
-
-  createHighlightOverlay();
-  const disp = screen.getPrimaryDisplay();
-  const sf = disp.scaleFactor || 1;
-  const scaled = {
-    visible: true,
-    x: Math.round(rect.x / sf),
-    y: Math.round(rect.y / sf),
-    w: Math.round(rect.w / sf),
-    h: Math.round(rect.h / sf)
-  };
-  if (!highlightWindow.isVisible()) {
-    highlightWindow.showInactive();
-  }
-  highlightWindow.webContents.send('highlight', scaled);
 }
 
 function updatePillStatus(st) {
@@ -299,9 +242,7 @@ ipcMain.on('open-main', () => {
   mainWindow.focus();
 });
 
-ipcMain.on('audio-highlight', (_e, rect) => {
-  sendHighlightRect(rect);
-});
+ipcMain.on('audio-highlight', () => {});
 
 ipcMain.on('audio-mouse', (_e, pos) => {
   if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
@@ -344,10 +285,8 @@ app.whenReady().then(() => {
     createTray();
     createWindow();
     createAudioWindow();
-    createHighlightOverlay();
     createPillWindow();
 
-    serverModule.serverEvents.on('highlight', sendHighlightRect);
     serverModule.serverEvents.on('status', updatePillStatus);
     serverModule.serverEvents.on('audio_cmd', (cmd) => {
       if (cmd?.cmd === 'start') {

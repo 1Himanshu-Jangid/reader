@@ -19,7 +19,7 @@ const DEFAULTS = {
   mouseFollow: true,
   mouseGranularity: 'word',
   mouseStyle: 'smooth',
-  highlightOverlay: true,
+  highlightOverlay: false,
   floatingPill: true,
   autoScrollScreen: true
 };

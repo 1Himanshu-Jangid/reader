@@ -24,7 +24,6 @@ const maleVoiceName = document.getElementById('maleVoiceName');
 const maleVoiceSub = document.getElementById('maleVoiceSub');
 const podcastSubLabel = document.getElementById('podcastSubLabel');
 const podcastModeChk = document.getElementById('podcastModeChk');
-const highlightOverlayChk = document.getElementById('highlightOverlayChk');
 const floatingPillChk = document.getElementById('floatingPillChk');
 const previewVoiceBtn = document.getElementById('previewVoiceBtn');
 const speechSpeedSlider = document.getElementById('speechSpeedSlider');
@@ -246,10 +245,6 @@ voiceCards.forEach((card) => {
 
 podcastModeChk.addEventListener('change', () => {
   saveConfigPartial({ podcastMode: podcastModeChk.checked });
-});
-
-highlightOverlayChk.addEventListener('change', () => {
-  saveConfigPartial({ highlightOverlay: highlightOverlayChk.checked });
 });
 
 floatingPillChk.addEventListener('change', () => {
@@ -643,7 +638,6 @@ function applyConfig(cfg) {
   speedValueLabel.textContent = speedLabelText(spd);
 
   podcastModeChk.checked = Boolean(cfg.podcastMode);
-  highlightOverlayChk.checked = cfg.highlightOverlay !== false;
   floatingPillChk.checked = cfg.floatingPill !== false;
   styleSelect.value = cfg.style || 'simple';
   hotkeyModeSelect.value = cfg.hotkeyMode || 'any';
