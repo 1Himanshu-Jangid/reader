@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Sunoo — AI Screen & PDF Explainer</title>
+  <title>Sunoo — AI Screen & PDF Reader</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
@@ -13,32 +13,32 @@
         <div class="logo-dot"></div>
         <div>
           <h1>Sunoo</h1>
-          <p class="subtitle">Simple Indian English PDF &amp; Screen Reader</p>
+          <p class="subtitle">AI Screen &amp; PDF Reader • Indian English</p>
         </div>
       </div>
       <div class="topbar-actions">
         <span id="hotkeyPill" class="pill pill-muted" title="Global shortcut status">
           <span class="pill-dot"></span>
-          <span id="hotkeyLabel">Hotkey: Checking...</span>
+          <span id="hotkeyLabel">Shift × 2: Checking...</span>
         </span>
-        <button id="openSettingsBtn" class="icon-btn" title="Settings">⚙️</button>
+        <button id="openSettingsBtn" class="icon-btn" title="API Key & Model">⚙️</button>
       </div>
     </header>
 
     <div id="apiKeyBanner" class="banner hidden">
       <div>
-        <strong>Setup needed:</strong> Add your Gemini API key (free tier available) to start simplifying screens and PDFs.
+        <strong>Setup needed:</strong> Add your Gemini API key for AI simplification modes.
       </div>
       <button id="bannerSettingsBtn" class="btn btn-sm btn-primary">Add Key</button>
     </div>
 
-    <!-- Player Card -->
+    <!-- Now Playing Card -->
     <section class="card player-card">
       <div class="player-top">
         <div class="player-meta">
           <span id="statusBadge" class="status-badge status-idle">Ready</span>
-          <h2 id="nowTitle">Nothing playing yet</h2>
-          <p id="nowSubtitle" class="muted">Upload a PDF or double-press Right Shift anywhere on your screen</p>
+          <h2 id="nowTitle">Press Shift twice anywhere to read your screen</h2>
+          <p id="nowSubtitle" class="muted">Mouse follows words &amp; lines automatically while speaking</p>
         </div>
       </div>
 
@@ -58,7 +58,7 @@
           <button id="stopBtn" class="btn btn-ghost" disabled title="Stop reading">⏹</button>
         </div>
         <div class="speed-controls">
-          <label for="playbackRate" class="muted">Speed</label>
+          <label for="playbackRate" class="muted">Player</label>
           <select id="playbackRate" class="select-sm">
             <option value="0.9">0.9x</option>
             <option value="1" selected>1.0x</option>
@@ -71,28 +71,127 @@
         </div>
       </div>
 
-      <details class="transcript-box" open>
-        <summary>Spoken Explanation</summary>
+      <details class="transcript-box">
+        <summary>Spoken Text</summary>
         <p id="transcriptText" class="transcript-text muted">
-          Your simplified explanation will appear here as it is spoken aloud...
+          Your explanation or screen reading text will appear here...
         </p>
       </details>
     </section>
 
     <!-- Mode Tabs -->
-    <div class="tabs">
-      <button class="tab active" data-tab="pdfTab">📄 Full PDF (40+ Pages)</button>
-      <button class="tab" data-tab="screenTab">🖥️ Screen (Shift × 2)</button>
+    <div class="tabs tabs-3">
+      <button class="tab active" data-tab="controlsTab">🎛️ Voice &amp; Mouse</button>
+      <button class="tab" data-tab="pdfTab">📄 Full PDF</button>
+      <button class="tab" data-tab="screenTab">🖥️ Screen</button>
     </div>
 
+    <!-- Voice, Speed & Mouse Controls Tab -->
+    <section id="controlsTab" class="card tab-panel active">
+      <div class="section-block">
+        <div class="section-head">
+          <span class="section-title">Voice Accent (Indian English)</span>
+          <button id="previewVoiceBtn" class="btn btn-ghost btn-sm" type="button">▶ Test Voice</button>
+        </div>
+        <div class="voice-grid">
+          <button type="button" class="voice-card active" data-voice="en-IN-NeerjaNeural">
+            <span class="voice-emoji">👩</span>
+            <div>
+              <strong>Neerja</strong>
+              <div class="muted">Female • Indian English</div>
+            </div>
+          </button>
+          <button type="button" class="voice-card" data-voice="en-IN-PrabhatNeural">
+            <span class="voice-emoji">👨</span>
+            <div>
+              <strong>Prabhat</strong>
+              <div class="muted">Male • Indian English</div>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <div class="section-block">
+        <div class="section-head">
+          <span class="section-title">Reading Speed</span>
+          <span id="speedValueLabel" class="speed-badge">1.05x (Natural)</span>
+        </div>
+        <input id="speechSpeedSlider" type="range" min="0.7" max="1.8" step="0.05" value="1.05" />
+        <div class="time-row">
+          <span>0.7x Slow</span>
+          <span>1.0x Normal</span>
+          <span>1.4x Fast</span>
+          <span>1.8x Max</span>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <label class="field">
+          <span>Reading Style</span>
+          <select id="styleSelect">
+            <option value="simple">Simple Words (Complete)</option>
+            <option value="super_simple">Super Simple (Beginner)</option>
+            <option value="hinglish">Simple + Hinglish</option>
+            <option value="verbatim">Exact Screen Words (No AI)</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Double-Tap Shortcut</span>
+          <select id="hotkeyModeSelect">
+            <option value="any">Any Shift × 2</option>
+            <option value="right">Right Shift × 2</option>
+            <option value="left">Left Shift × 2</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="mouse-box">
+        <div class="section-head">
+          <label class="checkbox-inline strong-label">
+            <input id="mouseFollowChk" type="checkbox" checked />
+            <span>🖱️ Move Mouse Along Words &amp; Lines</span>
+          </label>
+        </div>
+        <div class="grid-2" id="mouseSubControls">
+          <label class="field">
+            <span>Pointer Tracking</span>
+            <select id="mouseGranularitySelect">
+              <option value="word">Word-by-Word</option>
+              <option value="line">Line-by-Line</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Cursor Motion</span>
+            <select id="mouseStyleSelect">
+              <option value="smooth">Smooth Glide</option>
+              <option value="snap">Instant Snap</option>
+            </select>
+          </label>
+        </div>
+        <p class="muted tiny-note">Tip: Move your mouse manually anytime to pause pointer tracking for that clip.</p>
+      </div>
+
+      <div class="toggles-row">
+        <label class="checkbox-inline">
+          <input id="hotkeyEnabledChk" type="checkbox" checked />
+          <span>Enable Shift × 2 shortcut</span>
+        </label>
+        <label class="checkbox-inline">
+          <input id="autostartChk" type="checkbox" />
+          <span>Start automatically with Windows</span>
+        </label>
+      </div>
+    </section>
+
     <!-- PDF Tab -->
-    <section id="pdfTab" class="card tab-panel active">
+    <section id="pdfTab" class="card tab-panel">
       <div id="dropZone" class="drop-zone">
         <input id="pdfFileInput" type="file" accept="application/pdf" hidden />
         <div class="drop-icon">📑</div>
         <div id="pdfFileLabel">
-          <strong>Click or drag a PDF here</strong>
-          <p class="muted">Reads every page in simple words without skipping details</p>
+          <strong>Click or drag a 40+ page PDF here</strong>
+          <p class="muted">Explains every page in simple words without skipping details</p>
         </div>
       </div>
 
@@ -103,17 +202,17 @@
             <input id="startPageInput" type="number" min="1" value="1" />
           </label>
           <label class="field">
-            <span>Explanation style</span>
-            <select id="pdfStyleSelect">
-              <option value="simple">Simple Words (Complete)</option>
-              <option value="super_simple">Super Simple (Beginner)</option>
-              <option value="hinglish">Simple + Hinglish Touch</option>
+            <span>Pages per chunk</span>
+            <select id="pagesPerChunkSelect">
+              <option value="1">1 page (Fastest start)</option>
+              <option value="2" selected>2 pages (Balanced)</option>
+              <option value="3">3 pages (Longer flow)</option>
             </select>
           </label>
         </div>
 
         <label class="field">
-          <span>Optional command (e.g. "explain formulas with daily examples")</span>
+          <span>Optional command (e.g. "explain formulas with examples")</span>
           <input id="pdfCommandInput" type="text" placeholder="Leave blank for full simple explanation..." />
         </label>
 
@@ -131,14 +230,14 @@
           <kbd>Shift</kbd> <span>× 2</span>
         </div>
         <p>
-          Keep any PDF, website, or slide open on your screen and press <strong>Shift twice quickly</strong>.
-          Sunoo captures what you see and speaks directly from your PC—even if this window is closed. Press <strong>Shift × 2</strong> again to stop.
+          Open any PDF, webpage, or notes on your screen and press <strong>Shift twice</strong>.
+          Sunoo captures your screen, speaks aloud, and moves your mouse word-by-word across the text. Press <strong>Shift × 2</strong> again to stop.
         </p>
       </div>
 
       <label class="field">
         <span>Standing command for screen captures (optional)</span>
-        <input id="screenCommandInput" type="text" placeholder='e.g. "Read the whole article in simple words"' />
+        <input id="screenCommandInput" type="text" placeholder='e.g. "Explain every point in simple words"' />
       </label>
 
       <div class="action-row">
@@ -162,12 +261,12 @@
     </form>
   </div>
 
-  <!-- Settings Modal -->
+  <!-- Settings Modal (API Key & Model) -->
   <div id="settingsModal" class="modal hidden">
     <div class="modal-backdrop"></div>
     <div class="modal-dialog card">
       <div class="modal-header">
-        <h2>Settings</h2>
+        <h2>AI &amp; API Settings</h2>
         <button id="closeSettingsBtn" class="icon-btn">✕</button>
       </div>
 
@@ -181,65 +280,19 @@
           <small id="keyTestResult" class="muted"></small>
         </label>
 
-        <div class="grid-2">
-          <label class="field">
-            <span>Gemini Model</span>
-            <select id="modelSelect">
-              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fastest - Recommended)</option>
-              <option value="gemini-3.5-flash">gemini-3.5-flash</option>
-              <option value="gemini-flash-lite-latest">gemini-flash-lite-latest</option>
-              <option value="gemini-flash-latest">gemini-flash-latest (Slower)</option>
-            </select>
-          </label>
-
-          <label class="field">
-            <span>Indian English Voice</span>
-            <select id="voiceSelect">
-              <option value="en-IN-NeerjaNeural">Neerja (Female, Indian)</option>
-              <option value="en-IN-PrabhatNeural">Prabhat (Male, Indian)</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="grid-2">
-          <label class="field">
-            <span>Voice Pace</span>
-            <select id="speechRateSelect">
-              <option value="-5%">Slightly Slower (-5%)</option>
-              <option value="+0%">Normal (0%)</option>
-              <option value="+5%">Natural (+5%)</option>
-              <option value="+15%">Brisk (+15%)</option>
-            </select>
-          </label>
-
-          <label class="field">
-            <span>PDF Pages Per Chunk</span>
-            <select id="pagesPerChunkSelect">
-              <option value="1">1 page (Fastest start)</option>
-              <option value="2">2 pages (Balanced)</option>
-              <option value="3">3 pages (Better flow)</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="grid-2">
-          <label class="field">
-            <span>Shortcut Key</span>
-            <select id="hotkeyModeSelect">
-              <option value="any">Any Shift × 2 (Left or Right)</option>
-              <option value="right">Right Shift × 2 only</option>
-            </select>
-          </label>
-
-          <label class="checkbox-inline" style="align-self: end; padding-bottom: 8px;">
-            <input id="hotkeyEnabledChk" type="checkbox" checked />
-            <span>Enable global shortcut</span>
-          </label>
-        </div>
+        <label class="field">
+          <span>Gemini Model</span>
+          <select id="modelSelect">
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fastest - Recommended)</option>
+            <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+            <option value="gemini-flash-lite-latest">gemini-flash-lite-latest</option>
+            <option value="gemini-flash-latest">gemini-flash-latest</option>
+          </select>
+        </label>
       </div>
 
       <div class="modal-footer">
-        <button id="saveSettingsBtn" class="btn btn-primary btn-full">Save Settings</button>
+        <button id="saveSettingsBtn" class="btn btn-primary btn-full">Save API Settings</button>
       </div>
     </div>
   </div>

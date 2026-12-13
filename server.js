@@ -6,10 +6,11 @@ const express = require('express');
 const multer = require('multer');
 const { WebSocketServer } = require('ws');
 
-const { loadConfig, saveConfig, toPublicConfig } = require('./services/config');
+const { loadConfig, saveConfig, toPublicConfig, speedToRate } = require('./services/config');
 const { AUDIO_DIR, INDIAN_VOICES, synthesizeToFile, cleanTextForSpeech, splitForTts } = require('./services/tts');
 const { explainScreenImage, explainPdfChunk, askFollowUp, testApiKey } = require('./services/gemini');
 const { extractPdfPages } = require('./services/pdf');
+const { getContentLines, buildVerbatimTimeline, buildAnchoredTimeline } = require('./services/mouseTimeline');
 
 const PORT = process.env.PORT || 4789;
 const HOST = '127.0.0.1';
@@ -17,8 +18,18 @@ const TEMP_DIR = path.join(__dirname, 'temp');
 const SCREEN_PATH = path.join(TEMP_DIR, 'screen.png');
 const HOTKEY_SCRIPT = path.join(__dirname, 'scripts', 'hotkey.ps1');
 const CAPTURE_SCRIPT = path.join(__dirname, 'scripts', 'capture.ps1');
+const OCR_SCRIPT = path.join(__dirname, 'scripts', 'ocr.ps1');
 const PLAY_AUDIO_SCRIPT = path.join(__dirname, 'scripts', 'play-audio.ps1');
 const TRAY_SCRIPT = path.join(__dirname, 'scripts', 'tray.ps1');
+const STARTUP_SHORTCUT_PATH = path.join(
+  process.env.APPDATA || '',
+  'Microsoft',
+  'Windows',
+  'Start Menu',
+  'Programs',
+  'Startup',
+  'Sunoo AI Reader.lnk'
+);
 const LOG_PATH = path.join(TEMP_DIR, 'sunoo.log');
 
 if (!fs.existsSync(TEMP_DIR)) fs.mkdirSync(TEMP_DIR, { recursive: true });
@@ -55,6 +66,19 @@ let lastScreenCommand = '';
 let currentPdf = null;
 let activeJob = null;
 
+function broadcast(payload) {
+  const raw = JSON.stringify(payload);
+  for (const client of wss.clients) {
+    if (client.readyState === 1) {
+      client.send(raw);
+    }
+  }
+}
+
+function setStatus(phase, message) {
+  broadcast({ type: 'status', phase, message });
+}
+
 function playBeep(freq = 784, durationMs = 75) {
   try {
     const p = spawn(
@@ -86,14 +110,19 @@ function stopNativeAudio() {
   return wasActive;
 }
 
-function playSingleMp3Promise(mp3FileName) {
+function playSingleMp3Promise(mp3FileName, timelineEvents = [], moveStyle = 'smooth') {
   return new Promise((resolve) => {
     const fullPath = path.join(AUDIO_DIR, mp3FileName);
-    const proc = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', PLAY_AUDIO_SCRIPT, '-AudioPath', fullPath],
-      { windowsHide: true }
-    );
+    const args = ['-NoProfile', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', PLAY_AUDIO_SCRIPT, '-AudioPath', fullPath];
+
+    let timelinePath = '';
+    if (Array.isArray(timelineEvents) && timelineEvents.length > 0) {
+      timelinePath = path.join(AUDIO_DIR, `${mp3FileName}.json`);
+      fs.writeFileSync(timelinePath, JSON.stringify(timelineEvents), 'utf8');
+      args.push('-TimelinePath', timelinePath, '-MoveStyle', moveStyle === 'snap' ? 'snap' : 'smooth');
+    }
+
+    const proc = spawn('powershell.exe', args, { windowsHide: true });
     nativeAudioProc = proc;
     proc.on('exit', () => {
       if (nativeAudioProc === proc) nativeAudioProc = null;
@@ -106,37 +135,109 @@ function playSingleMp3Promise(mp3FileName) {
   });
 }
 
-async function playTextStreamingNatively(rawText, ttsOpts) {
+function expandBlocksForFastStart(blocks) {
+  const expanded = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    const cleaned = cleanTextForSpeech(b.text);
+    if (!cleaned) continue;
+    const maxFirst = i === 0 ? 180 : 850;
+    const parts = splitForTts(cleaned, 850, maxFirst);
+    for (const part of parts) {
+      expanded.push({
+        startLine: b.startLine,
+        endLine: b.endLine,
+        text: part
+      });
+    }
+  }
+  return expanded;
+}
+
+async function synthesizeBlockWithTimeline(block, { voice, rate, ocrData, mouseFollow, mouseGranularity, isVerbatim }) {
+  const wantTimings = Boolean(mouseFollow && ocrData);
+  const audio = await synthesizeToFile(block.text, {
+    voice,
+    rate,
+    withTimings: wantTimings
+  });
+
+  let timeline = [];
+  if (wantTimings && audio.wordTimings.length > 0) {
+    timeline = isVerbatim
+      ? buildVerbatimTimeline({
+          wordTimings: audio.wordTimings,
+          ocrData,
+          granularity: mouseGranularity
+        })
+      : buildAnchoredTimeline({
+          wordTimings: audio.wordTimings,
+          startLine: block.startLine,
+          endLine: block.endLine,
+          ocrData,
+          granularity: mouseGranularity
+        });
+  }
+
+  return { audio, timeline };
+}
+
+async function playBlocksStreamingNatively(blocks, {
+  voice,
+  rate,
+  ocrData = null,
+  mouseFollow = true,
+  mouseGranularity = 'word',
+  mouseStyle = 'smooth',
+  isVerbatim = false
+}) {
   nativePlayToken++;
   const token = nativePlayToken;
   isNativePlaying = true;
-  const cleaned = cleanTextForSpeech(rawText);
-  if (!cleaned) {
+
+  const preparedBlocks = expandBlocksForFastStart(blocks);
+  if (!preparedBlocks.length) {
     isNativePlaying = false;
     return null;
   }
 
-  const chunks = splitForTts(cleaned, 900, 150);
-  const firstAudio = await synthesizeToFile(chunks[0], ttsOpts);
+  const first = await synthesizeBlockWithTimeline(preparedBlocks[0], {
+    voice,
+    rate,
+    ocrData,
+    mouseFollow,
+    mouseGranularity,
+    isVerbatim
+  });
+
   if (token !== nativePlayToken) {
     isNativePlaying = false;
-    return firstAudio;
+    return first.audio;
   }
 
-  writeLog(`First speech chunk ready (${firstAudio.fileName}, ${chunks.length} total chunks)`);
+  writeLog(`First speech chunk ready (${first.audio.fileName}, ${preparedBlocks.length} chunks, ${first.timeline.length} mouse points)`);
   setStatus('speaking', 'Speaking on PC...');
 
-  // Run remaining synthesis + playback sequentially in background while first chunk speaks
   (async () => {
     try {
-      const synthPromises = chunks.slice(1).map(c => synthesizeToFile(c, ttsOpts).catch(() => null));
-      await playSingleMp3Promise(firstAudio.fileName);
+      const restPromises = preparedBlocks.slice(1).map(b =>
+        synthesizeBlockWithTimeline(b, {
+          voice,
+          rate,
+          ocrData,
+          mouseFollow,
+          mouseGranularity,
+          isVerbatim
+        }).catch(() => null)
+      );
 
-      for (const p of synthPromises) {
+      await playSingleMp3Promise(first.audio.fileName, first.timeline, mouseStyle);
+
+      for (const p of restPromises) {
         if (token !== nativePlayToken) break;
-        const nextAudio = await p;
-        if (!nextAudio || token !== nativePlayToken) break;
-        await playSingleMp3Promise(nextAudio.fileName);
+        const nextItem = await p;
+        if (!nextItem || token !== nativePlayToken) break;
+        await playSingleMp3Promise(nextItem.audio.fileName, nextItem.timeline, mouseStyle);
       }
     } finally {
       if (token === nativePlayToken) {
@@ -149,20 +250,7 @@ async function playTextStreamingNatively(rawText, ttsOpts) {
     writeLog('Native playback queue error: ' + err.message);
   });
 
-  return firstAudio;
-}
-
-function broadcast(payload) {
-  const raw = JSON.stringify(payload);
-  for (const client of wss.clients) {
-    if (client.readyState === 1) {
-      client.send(raw);
-    }
-  }
-}
-
-function setStatus(phase, message) {
-  broadcast({ type: 'status', phase, message });
+  return first.audio;
 }
 
 function startHotkeyListener() {
@@ -177,7 +265,7 @@ function startHotkeyListener() {
   hotkeyStatus = 'starting';
   broadcast({ type: 'hotkey_status', status: hotkeyStatus });
 
-  const mode = cfg.hotkeyMode === 'right' ? 'right' : 'any';
+  const mode = ['right', 'left'].includes(cfg.hotkeyMode) ? cfg.hotkeyMode : 'any';
   hotkeyProc = spawn(
     'powershell.exe',
     ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', HOTKEY_SCRIPT, '-Mode', mode],
@@ -221,7 +309,7 @@ function startHotkeyListener() {
     if (errText) console.error('[hotkey stderr]', errText);
   });
 
-  hotkeyProc.on('exit', (code) => {
+  hotkeyProc.on('exit', () => {
     hotkeyProc = null;
     const latestCfg = loadConfig();
     if (latestCfg.hotkeyEnabled) {
@@ -269,6 +357,26 @@ function captureScreenPng() {
   });
 }
 
+function extractScreenOcr(imagePath) {
+  return new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', OCR_SCRIPT, '-ImagePath', imagePath],
+      { windowsHide: true, timeout: 8000, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout) => {
+        if (err || !stdout) {
+          return resolve(null);
+        }
+        try {
+          resolve(JSON.parse(stdout.trim()));
+        } catch (_) {
+          resolve(null);
+        }
+      }
+    );
+  });
+}
+
 async function handleScreenTrigger(customCommand = '', { playNatively = false } = {}) {
   if (isCapturingScreen) return null;
   isCapturingScreen = true;
@@ -281,7 +389,7 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
 
   try {
     const cfg = loadConfig();
-    if (!cfg.apiKey) {
+    if (!cfg.apiKey && cfg.style !== 'verbatim') {
       throw new Error('Please add your Gemini API key in Settings first.');
     }
 
@@ -291,29 +399,62 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
     if (myToken !== screenTriggerToken) return null;
     writeLog(`Screen captured (${resolution}, ${base64.length} b64 chars)`);
 
-    setStatus('thinking', 'Reading and simplifying screen content...');
-    const explanation = await explainScreenImage({
-      apiKey: cfg.apiKey,
-      model: cfg.model,
-      imageBase64: base64,
-      style: cfg.style,
-      customCommand
-    });
-    if (myToken !== screenTriggerToken) return null;
-    writeLog(`Gemini explanation ready (${explanation.length} chars)`);
+    let ocrData = null;
+    let contentLines = [];
+    if (cfg.mouseFollow || cfg.style === 'verbatim') {
+      ocrData = await extractScreenOcr(SCREEN_PATH);
+      if (myToken !== screenTriggerToken) return null;
+      contentLines = getContentLines(ocrData);
+      writeLog(`OCR extracted ${contentLines.length} content lines`);
+    }
+
+    let fullText = '';
+    let blocks = [];
+    const isVerbatim = cfg.style === 'verbatim';
+
+    if (isVerbatim && contentLines.length > 0) {
+      fullText = contentLines.map(l => l.text).join(' ');
+      blocks = [{
+        startLine: contentLines[0].lineNumber,
+        endLine: contentLines[contentLines.length - 1].lineNumber,
+        text: fullText
+      }];
+    } else {
+      if (!cfg.apiKey) {
+        throw new Error('Please add your Gemini API key in Settings first.');
+      }
+      setStatus('thinking', 'Reading and simplifying screen content...');
+      const result = await explainScreenImage({
+        apiKey: cfg.apiKey,
+        model: cfg.model,
+        imageBase64: base64,
+        style: cfg.style,
+        customCommand,
+        ocrLines: contentLines
+      });
+      if (myToken !== screenTriggerToken) return null;
+      fullText = result.fullText;
+      blocks = result.blocks;
+      writeLog(`Gemini explanation ready (${fullText.length} chars, ${blocks.length} blocks)`);
+    }
 
     setStatus('synthesizing', 'Generating Indian English voice...');
     let audioUrl = '';
     if (playNatively) {
-      const firstAudio = await playTextStreamingNatively(explanation, {
+      const firstAudio = await playBlocksStreamingNatively(blocks, {
         voice: cfg.voice,
-        rate: cfg.speechRate
+        rate: cfg.speechRate,
+        ocrData,
+        mouseFollow: Boolean(cfg.mouseFollow),
+        mouseGranularity: cfg.mouseGranularity || 'word',
+        mouseStyle: cfg.mouseStyle || 'smooth',
+        isVerbatim
       });
       if (myToken !== screenTriggerToken) return null;
       audioUrl = firstAudio?.url || '';
       writeLog(`Streaming native playback started (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
     } else {
-      const audio = await synthesizeToFile(explanation, {
+      const audio = await synthesizeToFile(fullText, {
         voice: cfg.voice,
         rate: cfg.speechRate
       });
@@ -327,7 +468,7 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
       source: 'screen',
       title: `Screen Capture (${new Date().toLocaleTimeString()})`,
       subtitle: `${resolution || 'Screen'} • Ready in ${(elapsedMs / 1000).toFixed(1)}s`,
-      text: explanation,
+      text: fullText,
       audioUrl,
       createdAt: Date.now()
     };
@@ -455,7 +596,8 @@ app.get('/api/config', (req, res) => {
   res.json({
     config: toPublicConfig(cfg),
     voices: INDIAN_VOICES,
-    hotkeyStatus
+    hotkeyStatus,
+    autostartEnabled: fs.existsSync(STARTUP_SHORTCUT_PATH)
   });
 });
 
@@ -472,11 +614,6 @@ app.post('/api/config', (req, res) => {
   });
 });
 
-app.post('/api/audio/stop', (req, res) => {
-  stopNativeAudio();
-  res.json({ ok: true });
-});
-
 app.post('/api/config/test', async (req, res) => {
   try {
     const cfg = loadConfig();
@@ -487,6 +624,49 @@ app.post('/api/config/test', async (req, res) => {
   } catch (err) {
     res.status(400).json({ ok: false, error: err.message });
   }
+});
+
+app.post('/api/voice/preview', async (req, res) => {
+  try {
+    const cfg = loadConfig();
+    const voice = req.body?.voice || cfg.voice;
+    const speed = req.body?.speechSpeed !== undefined ? req.body.speechSpeed : cfg.speechSpeed;
+    const rate = speedToRate(speed);
+    const label = INDIAN_VOICES.find(v => v.id === voice)?.gender === 'Male' ? 'Prabhat' : 'Neerja';
+    const sample = `Namaste! I am ${label}. I will read your screen and PDFs in simple words at this speed.`;
+    const audio = await synthesizeToFile(sample, { voice, rate });
+    res.json({ ok: true, audioUrl: audio.url });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/autostart', (req, res) => {
+  const enable = Boolean(req.body?.enabled);
+  if (enable) {
+    const script = path.join(__dirname, 'install-autostart.ps1');
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script],
+      { windowsHide: true },
+      (err) => {
+        if (err) return res.status(500).json({ ok: false, error: err.message });
+        res.json({ ok: true, autostartEnabled: true });
+      }
+    );
+  } else {
+    try {
+      if (fs.existsSync(STARTUP_SHORTCUT_PATH)) fs.unlinkSync(STARTUP_SHORTCUT_PATH);
+      res.json({ ok: true, autostartEnabled: false });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err.message });
+    }
+  }
+});
+
+app.post('/api/audio/stop', (req, res) => {
+  stopNativeAudio();
+  res.json({ ok: true });
 });
 
 app.post('/api/screen/command', (req, res) => {

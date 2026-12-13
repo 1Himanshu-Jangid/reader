@@ -4,7 +4,9 @@ const STYLE_PROMPTS = {
   super_simple:
     'Explain everything in super simple words, as if explaining to a beginner or teenager. Break complex ideas into short, friendly sentences with relatable everyday examples.',
   hinglish:
-    'Explain in friendly, simple Indian English with light conversational Hinglish touches where natural (for example "basically", "matlab", "yaani") so it feels like a helpful Indian friend explaining it to you.'
+    'Explain in friendly, simple Indian English with light conversational Hinglish touches where natural (for example "basically", "matlab", "yaani") so it feels like a helpful Indian friend explaining it to you.',
+  verbatim:
+    'Read the text clearly and accurately in smooth spoken sentences without skipping anything.'
 };
 
 const SPOKEN_RULES = [
@@ -20,7 +22,7 @@ function getStylePrompt(style) {
 
 async function callGemini({ apiKey, model, parts, systemInstruction, maxOutputTokens = 2048 }) {
   if (!apiKey) {
-    throw new Error('Gemini API key is missing. Open Settings and paste your API key.');
+    throw new Error('Gemini API key is missing. Add your API key in Settings.');
   }
   const safeModel = (model || 'gemini-3.5-flash-lite').trim();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:generateContent`;
@@ -80,18 +82,50 @@ async function callGemini({ apiKey, model, parts, systemInstruction, maxOutputTo
   throw lastErr || new Error('Gemini API call failed.');
 }
 
-async function explainScreenImage({ apiKey, model, imageBase64, style, customCommand }) {
+function parseAnchoredBlocks(rawText, fallbackStart = 1, fallbackEnd = 999) {
+  const regex = /\[LINES:\s*(\d+)(?:\s*-\s*(\d+))?\s*\]/gi;
+  const matches = [...rawText.matchAll(regex)];
+  if (!matches.length) {
+    const clean = rawText.replace(regex, '').trim();
+    return [{ startLine: fallbackStart, endLine: fallbackEnd, text: clean }];
+  }
+
+  const blocks = [];
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i];
+    const startLine = Number(m[1]) || fallbackStart;
+    const endLine = Number(m[2] || m[1]) || startLine;
+    const textStart = m.index + m[0].length;
+    const textEnd = i + 1 < matches.length ? matches[i + 1].index : rawText.length;
+    const text = rawText.slice(textStart, textEnd).trim();
+    if (text) {
+      blocks.push({ startLine, endLine: Math.max(startLine, endLine), text });
+    }
+  }
+  return blocks.length ? blocks : [{ startLine: fallbackStart, endLine: fallbackEnd, text: rawText.replace(regex, '').trim() }];
+}
+
+async function explainScreenImage({ apiKey, model, imageBase64, style, customCommand, ocrLines = [] }) {
+  const hasLines = Array.isArray(ocrLines) && ocrLines.length > 0;
+
   const systemInstruction = [
     'You are an AI reading assistant helping a user understand whatever is currently displayed on their computer screen.',
     getStylePrompt(style),
-    SPOKEN_RULES
-  ].join(' ');
+    SPOKEN_RULES,
+    hasLines
+      ? 'Important: You are also given numbered lines [L1], [L2], ... from the screen. Organize your explanation in reading order into short 1-3 sentence blocks, and start EACH block on a new line with [LINES: start-end] (for example [LINES: 4-7]) showing which line numbers you are explaining. Never explain or read the [LINES: ...] tag itself.'
+      : ''
+  ].filter(Boolean).join(' ');
 
-  const userPrompt = customCommand && customCommand.trim()
+  const linesPreview = hasLines
+    ? '\n\nDetected screen lines for reference:\n' + ocrLines.slice(0, 120).map(l => `[L${l.lineNumber}] ${l.text}`).join('\n')
+    : '';
+
+  const userPrompt = (customCommand && customCommand.trim()
     ? `Follow the user's command: "${customCommand.trim()}". Read and explain the main content visible on the screen thoroughly in simple words without missing important details. Ignore tiny OS taskbar/window chrome unless relevant.`
-    : 'Look at what is visible on this screen (such as a PDF page, article, slides, code, or notes). Read through and explain everything in the main content area in simple, easy-to-understand words while covering every point completely.';
+    : 'Look at what is visible on this screen (such as a PDF page, article, slides, code, or notes). Read through and explain everything in the main content area in simple, easy-to-understand words while covering every point completely.') + linesPreview;
 
-  return callGemini({
+  const raw = await callGemini({
     apiKey,
     model,
     systemInstruction,
@@ -101,6 +135,13 @@ async function explainScreenImage({ apiKey, model, imageBase64, style, customCom
     ],
     maxOutputTokens: 2048
   });
+
+  const firstLine = hasLines ? ocrLines[0].lineNumber : 1;
+  const lastLine = hasLines ? ocrLines[ocrLines.length - 1].lineNumber : 999;
+  const blocks = parseAnchoredBlocks(raw, firstLine, lastLine);
+  const fullText = blocks.map(b => b.text).join(' ').trim();
+
+  return { fullText, blocks };
 }
 
 async function explainPdfChunk({

@@ -6,8 +6,8 @@ const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
 const AUDIO_DIR = path.join(__dirname, '..', 'temp', 'audio');
 
 const INDIAN_VOICES = [
-  { id: 'en-IN-NeerjaNeural', label: 'Neerja (Indian English - Female)' },
-  { id: 'en-IN-PrabhatNeural', label: 'Prabhat (Indian English - Male)' }
+  { id: 'en-IN-NeerjaNeural', gender: 'Female', label: 'Neerja (Indian English - Female)' },
+  { id: 'en-IN-PrabhatNeural', gender: 'Male', label: 'Prabhat (Indian English - Male)' }
 ];
 
 function ensureAudioDir() {
@@ -18,6 +18,7 @@ function ensureAudioDir() {
 
 function cleanTextForSpeech(text) {
   return String(text || '')
+    .replace(/\[LINES:\s*\d+(?:\s*-\s*\d+)?\s*\]/gi, ' ')
     .replace(/```[\s\S]*?```/g, ' code block omitted. ')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/\*\*([^*]+)\*\*/g, '$1')
@@ -50,16 +51,54 @@ function splitForTts(text, maxLen = 2400, firstMaxLen = maxLen) {
   return parts;
 }
 
-async function synthesizeSegment(text, voice, rate) {
+function parseMetadataChunk(rawText) {
+  const timings = [];
+  // Metadata stream may emit one or multiple JSON objects
+  const matches = rawText.match(/\{[\s\S]*?\}(?=\s*\{|\s*$)/g) || [rawText];
+  for (const part of matches) {
+    try {
+      const parsed = JSON.parse(part);
+      for (const entry of parsed?.Metadata || []) {
+        if (entry?.Type === 'WordBoundary' && entry?.Data) {
+          const offsetTicks = Number(entry.Data.Offset) || 0;
+          const durTicks = Number(entry.Data.Duration) || 0;
+          const word = entry.Data.text?.Text || '';
+          timings.push({
+            text: word,
+            tMs: Math.round(offsetTicks / 10000),
+            durationMs: Math.round(durTicks / 10000)
+          });
+        }
+      }
+    } catch (_) {
+      // Ignore partial/malformed JSON fragments
+    }
+  }
+  return timings;
+}
+
+async function synthesizeSegment(text, voice, rate, withTimings = false) {
   const tts = new MsEdgeTTS();
-  await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
-  const { audioStream } = tts.toStream(text, { rate: rate || '+0%' });
+  await tts.setMetadata(
+    voice,
+    OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3,
+    withTimings ? { wordBoundaryEnabled: true } : undefined
+  );
+  const { audioStream, metadataStream } = tts.toStream(text, { rate: rate || '+0%' });
+
   return new Promise((resolve, reject) => {
     const chunks = [];
+    const metaRaw = [];
     audioStream.on('data', (chunk) => chunks.push(chunk));
+    if (metadataStream) {
+      metadataStream.on('data', (chunk) => metaRaw.push(chunk.toString('utf8')));
+    }
     audioStream.on('end', () => {
       try { tts.close(); } catch (_) {}
-      resolve(Buffer.concat(chunks));
+      const wordTimings = withTimings && metaRaw.length
+        ? parseMetadataChunk(metaRaw.join('\n'))
+        : [];
+      resolve({ buffer: Buffer.concat(chunks), wordTimings });
     });
     audioStream.on('error', (err) => {
       try { tts.close(); } catch (_) {}
@@ -68,7 +107,7 @@ async function synthesizeSegment(text, voice, rate) {
   });
 }
 
-async function synthesizeToFile(rawText, { voice = 'en-IN-NeerjaNeural', rate = '+5%' } = {}) {
+async function synthesizeToFile(rawText, { voice = 'en-IN-NeerjaNeural', rate = '+5%', withTimings = false } = {}) {
   ensureAudioDir();
   const cleaned = cleanTextForSpeech(rawText);
   if (!cleaned) {
@@ -77,26 +116,32 @@ async function synthesizeToFile(rawText, { voice = 'en-IN-NeerjaNeural', rate = 
   const validVoice = INDIAN_VOICES.some(v => v.id === voice) ? voice : 'en-IN-NeerjaNeural';
   const segments = splitForTts(cleaned);
   const buffers = [];
+  const allTimings = [];
+
   for (const seg of segments) {
-    const buf = await synthesizeSegment(seg, validVoice, rate);
-    buffers.push(buf);
+    const { buffer, wordTimings } = await synthesizeSegment(seg, validVoice, rate, withTimings && segments.length === 1);
+    buffers.push(buffer);
+    if (wordTimings.length) allTimings.push(...wordTimings);
   }
+
   const fileName = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.mp3`;
   const filePath = path.join(AUDIO_DIR, fileName);
   fs.writeFileSync(filePath, Buffer.concat(buffers));
   pruneOldAudioFiles();
+
   return {
     fileName,
     url: `/audio/${fileName}`,
-    cleanedText: cleaned
+    cleanedText: cleaned,
+    wordTimings: allTimings
   };
 }
 
-function pruneOldAudioFiles(maxFiles = 60) {
+function pruneOldAudioFiles(maxFiles = 80) {
   try {
     ensureAudioDir();
     const files = fs.readdirSync(AUDIO_DIR)
-      .filter(f => f.endsWith('.mp3'))
+      .filter(f => f.endsWith('.mp3') || f.endsWith('.json'))
       .map(f => ({
         name: f,
         mtime: fs.statSync(path.join(AUDIO_DIR, f)).mtimeMs
@@ -106,9 +151,7 @@ function pruneOldAudioFiles(maxFiles = 60) {
     for (const file of files.slice(maxFiles)) {
       fs.unlinkSync(path.join(AUDIO_DIR, file.name));
     }
-  } catch (_) {
-    // Best effort cleanup
-  }
+  } catch (_) {}
 }
 
 module.exports = {

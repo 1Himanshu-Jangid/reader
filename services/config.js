@@ -7,12 +7,24 @@ const DEFAULTS = {
   apiKey: '',
   model: 'gemini-3.5-flash-lite',
   voice: 'en-IN-NeerjaNeural',
+  speechSpeed: 1.05,
   speechRate: '+5%',
   style: 'simple',
   pagesPerChunk: 2,
   hotkeyEnabled: true,
-  hotkeyMode: 'any'
+  hotkeyMode: 'any',
+  mouseFollow: true,
+  mouseGranularity: 'word',
+  mouseStyle: 'smooth'
 };
+
+function speedToRate(speed) {
+  const num = Number(speed);
+  if (!Number.isFinite(num)) return '+5%';
+  const clamped = Math.max(0.65, Math.min(2.0, num));
+  const pct = Math.round((clamped - 1) * 100);
+  return `${pct >= 0 ? '+' : ''}${pct}%`;
+}
 
 function loadConfig() {
   let saved = {};
@@ -24,6 +36,9 @@ function loadConfig() {
     console.error('Failed to read config.json:', err.message);
   }
   const merged = { ...DEFAULTS, ...saved };
+  if (saved.speechSpeed !== undefined) {
+    merged.speechRate = speedToRate(saved.speechSpeed);
+  }
   if (!merged.apiKey && process.env.GEMINI_API_KEY) {
     merged.apiKey = process.env.GEMINI_API_KEY;
   }
@@ -39,6 +54,10 @@ function saveConfig(partial) {
       next[key] = partial[key];
     }
   }
+  if (partial.speechSpeed !== undefined) {
+    next.speechSpeed = Math.max(0.65, Math.min(2.0, Number(partial.speechSpeed) || 1.0));
+    next.speechRate = speedToRate(next.speechSpeed);
+  }
   fs.writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2), 'utf8');
   return next;
 }
@@ -53,12 +72,16 @@ function toPublicConfig(cfg) {
     maskedKey,
     model: cfg.model,
     voice: cfg.voice,
+    speechSpeed: cfg.speechSpeed,
     speechRate: cfg.speechRate,
     style: cfg.style,
     pagesPerChunk: cfg.pagesPerChunk,
     hotkeyEnabled: cfg.hotkeyEnabled,
-    hotkeyMode: cfg.hotkeyMode
+    hotkeyMode: cfg.hotkeyMode,
+    mouseFollow: cfg.mouseFollow,
+    mouseGranularity: cfg.mouseGranularity,
+    mouseStyle: cfg.mouseStyle
   };
 }
 
-module.exports = { loadConfig, saveConfig, toPublicConfig };
+module.exports = { loadConfig, saveConfig, toPublicConfig, speedToRate };

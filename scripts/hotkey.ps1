@@ -21,7 +21,7 @@ public class ShiftListener {
     private static LowLevelKeyboardProc _proc = HookCallback;
     private static IntPtr _hookID = IntPtr.Zero;
 
-    private static bool _rightOnly = false;
+    private static int _mode = 0; // 0 = any, 1 = right only, 2 = left only
     private static bool _isDown = false;
     private static uint _downVk = 0;
     private static bool _otherKeyPressed = false;
@@ -38,8 +38,8 @@ public class ShiftListener {
         public IntPtr dwExtraInfo;
     }
 
-    public static void Run(bool rightOnly) {
-        _rightOnly = rightOnly;
+    public static void Run(int mode) {
+        _mode = mode;
         _hookID = SetHook(_proc);
         if (_hookID == IntPtr.Zero) {
             Console.Error.WriteLine("HOOK_FAILED:" + Marshal.GetLastWin32Error());
@@ -56,7 +56,8 @@ public class ShiftListener {
     }
 
     private static bool IsTargetShift(uint vk) {
-        if (_rightOnly) return vk == VK_RSHIFT;
+        if (_mode == 1) return vk == VK_RSHIFT;
+        if (_mode == 2) return vk == VK_LSHIFT;
         return vk == VK_LSHIFT || vk == VK_RSHIFT || vk == VK_SHIFT;
     }
 
@@ -151,5 +152,5 @@ public class ShiftListener {
 }
 "@
 
-$rightOnly = ($Mode -eq "right")
-[ShiftListener]::Run($rightOnly)
+$modeInt = if ($Mode -eq "right") { 1 } elseif ($Mode -eq "left") { 2 } else { 0 }
+[ShiftListener]::Run($modeInt)

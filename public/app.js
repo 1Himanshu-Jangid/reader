@@ -15,12 +15,27 @@ const stopBtn = document.getElementById('stopBtn');
 const playbackRateEl = document.getElementById('playbackRate');
 const transcriptTextEl = document.getElementById('transcriptText');
 
+// Voice, Speed & Mouse controls
+const voiceCards = document.querySelectorAll('.voice-card');
+const previewVoiceBtn = document.getElementById('previewVoiceBtn');
+const speechSpeedSlider = document.getElementById('speechSpeedSlider');
+const speedValueLabel = document.getElementById('speedValueLabel');
+const styleSelect = document.getElementById('styleSelect');
+const hotkeyModeSelect = document.getElementById('hotkeyModeSelect');
+const mouseFollowChk = document.getElementById('mouseFollowChk');
+const mouseSubControls = document.getElementById('mouseSubControls');
+const mouseGranularitySelect = document.getElementById('mouseGranularitySelect');
+const mouseStyleSelect = document.getElementById('mouseStyleSelect');
+const hotkeyEnabledChk = document.getElementById('hotkeyEnabledChk');
+const autostartChk = document.getElementById('autostartChk');
+
+// PDF & Screen controls
 const dropZone = document.getElementById('dropZone');
 const pdfFileInput = document.getElementById('pdfFileInput');
 const pdfFileLabel = document.getElementById('pdfFileLabel');
 const pdfControls = document.getElementById('pdfControls');
 const startPageInput = document.getElementById('startPageInput');
-const pdfStyleSelect = document.getElementById('pdfStyleSelect');
+const pagesPerChunkSelect = document.getElementById('pagesPerChunkSelect');
 const pdfCommandInput = document.getElementById('pdfCommandInput');
 const startPdfBtn = document.getElementById('startPdfBtn');
 const pdfWarning = document.getElementById('pdfWarning');
@@ -35,6 +50,7 @@ const askForm = document.getElementById('askForm');
 const askInput = document.getElementById('askInput');
 const askBtn = document.getElementById('askBtn');
 
+// API Settings Modal
 const settingsModal = document.getElementById('settingsModal');
 const openSettingsBtn = document.getElementById('openSettingsBtn');
 const bannerSettingsBtn = document.getElementById('bannerSettingsBtn');
@@ -43,11 +59,6 @@ const apiKeyInput = document.getElementById('apiKeyInput');
 const testKeyBtn = document.getElementById('testKeyBtn');
 const keyTestResult = document.getElementById('keyTestResult');
 const modelSelect = document.getElementById('modelSelect');
-const voiceSelect = document.getElementById('voiceSelect');
-const speechRateSelect = document.getElementById('speechRateSelect');
-const pagesPerChunkSelect = document.getElementById('pagesPerChunkSelect');
-const hotkeyModeSelect = document.getElementById('hotkeyModeSelect');
-const hotkeyEnabledChk = document.getElementById('hotkeyEnabledChk');
 const saveSettingsBtn = document.getElementById('saveSettingsBtn');
 
 let state = {
@@ -58,6 +69,27 @@ let state = {
   waitingForChunk: null,
   screenHistory: []
 };
+
+function speedLabelText(val) {
+  const s = Number(val) || 1;
+  let tag = 'Normal';
+  if (s <= 0.85) tag = 'Slow';
+  else if (s >= 1.45) tag = 'Very Fast';
+  else if (s >= 1.2) tag = 'Fast';
+  else if (s >= 1.05) tag = 'Natural';
+  return `${s.toFixed(2).replace(/\.00$/, '.0')}x (${tag})`;
+}
+
+async function saveConfigPartial(partial) {
+  const res = await fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(partial)
+  });
+  const data = await res.json();
+  if (data.config) applyConfig(data.config);
+  if (data.hotkeyStatus) updateHotkeyPill(data.hotkeyStatus);
+}
 
 function playSoftChime() {
   try {
@@ -157,7 +189,7 @@ function playStandaloneItem(item, { playedNatively = false } = {}) {
   if (playedNatively) {
     state.currentIndex = 0;
     nowTitle.textContent = item.title;
-    nowSubtitle.textContent = `${item.subtitle || ''} • Speaking via Windows speaker`;
+    nowSubtitle.textContent = `${item.subtitle || ''} • Speaking via PC`;
     transcriptTextEl.textContent = item.text;
     transcriptTextEl.classList.remove('muted');
     audioEl.pause();
@@ -184,6 +216,91 @@ function renderHistory() {
     historyList.appendChild(btn);
   }
 }
+
+// Voice & Mouse Controls Tab listeners
+voiceCards.forEach((card) => {
+  card.addEventListener('click', () => {
+    const voice = card.dataset.voice;
+    voiceCards.forEach(c => c.classList.toggle('active', c === card));
+    saveConfigPartial({ voice });
+  });
+});
+
+previewVoiceBtn.addEventListener('click', async () => {
+  previewVoiceBtn.disabled = true;
+  previewVoiceBtn.textContent = 'Loading...';
+  try {
+    const res = await fetch('/api/voice/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        voice: state.config?.voice,
+        speechSpeed: Number(speechSpeedSlider.value)
+      })
+    });
+    const data = await res.json();
+    if (res.ok && data.audioUrl) {
+      audioEl.src = data.audioUrl;
+      audioEl.playbackRate = 1;
+      audioEl.play().catch(() => {});
+      setStatusBadge('speaking', 'Voice Preview');
+    } else {
+      setStatusBadge('error', data.error || 'Preview failed');
+    }
+  } finally {
+    previewVoiceBtn.disabled = false;
+    previewVoiceBtn.textContent = '▶ Test Voice';
+  }
+});
+
+speechSpeedSlider.addEventListener('input', () => {
+  speedValueLabel.textContent = speedLabelText(speechSpeedSlider.value);
+});
+
+speechSpeedSlider.addEventListener('change', () => {
+  saveConfigPartial({ speechSpeed: Number(speechSpeedSlider.value) });
+});
+
+styleSelect.addEventListener('change', () => {
+  saveConfigPartial({ style: styleSelect.value });
+});
+
+hotkeyModeSelect.addEventListener('change', () => {
+  saveConfigPartial({ hotkeyMode: hotkeyModeSelect.value });
+});
+
+mouseFollowChk.addEventListener('change', () => {
+  mouseSubControls.style.opacity = mouseFollowChk.checked ? '1' : '0.45';
+  saveConfigPartial({ mouseFollow: mouseFollowChk.checked });
+});
+
+mouseGranularitySelect.addEventListener('change', () => {
+  saveConfigPartial({ mouseGranularity: mouseGranularitySelect.value });
+});
+
+mouseStyleSelect.addEventListener('change', () => {
+  saveConfigPartial({ mouseStyle: mouseStyleSelect.value });
+});
+
+hotkeyEnabledChk.addEventListener('change', () => {
+  saveConfigPartial({ hotkeyEnabled: hotkeyEnabledChk.checked });
+});
+
+pagesPerChunkSelect.addEventListener('change', () => {
+  saveConfigPartial({ pagesPerChunk: Number(pagesPerChunkSelect.value) || 2 });
+});
+
+autostartChk.addEventListener('change', async () => {
+  const res = await fetch('/api/autostart', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled: autostartChk.checked })
+  });
+  const data = await res.json();
+  if (data.ok) {
+    autostartChk.checked = Boolean(data.autostartEnabled);
+  }
+});
 
 // Audio events
 audioEl.addEventListener('loadedmetadata', () => {
@@ -312,7 +429,7 @@ async function uploadPdfFile(file) {
   pdfControls.classList.remove('hidden');
 
   if (pdf.lowTextPages && pdf.lowTextPages.length > 0) {
-    pdfWarning.textContent = `Note: ${pdf.lowTextPages.length} page(s) look like scanned images. For those, open them on screen and double-press Right Shift!`;
+    pdfWarning.textContent = `Note: ${pdf.lowTextPages.length} page(s) look like scanned images. Open them on screen and press Shift × 2 to read visually!`;
     pdfWarning.classList.remove('hidden');
   }
 }
@@ -326,7 +443,8 @@ startPdfBtn.addEventListener('click', async () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         startPage: Number(startPageInput.value) || 1,
-        style: pdfStyleSelect.value,
+        pagesPerChunk: Number(pagesPerChunkSelect.value) || 2,
+        style: styleSelect.value,
         customCommand: pdfCommandInput.value
       })
     });
@@ -368,16 +486,16 @@ readScreenBtn.addEventListener('click', async () => {
     const res = await fetch('/api/screen/read', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ command: screenCommandInput.value })
+      body: JSON.stringify({
+        command: screenCommandInput.value,
+        playNatively: true
+      })
     });
     const data = await res.json();
     if (!res.ok) {
       setStatusBadge('error', data.error || 'Capture failed');
-    } else if (data.item) {
-      // Also handled via WebSocket, but ensure playback if WS missed
-      if (!state.playlist.some(x => x && x.id === data.item.id)) {
-        playStandaloneItem(data.item);
-      }
+    } else if (data.item && !state.playlist.some(x => x && x.id === data.item.id)) {
+      playStandaloneItem(data.item, { playedNatively: true });
     }
   } finally {
     readScreenBtn.disabled = false;
@@ -413,7 +531,7 @@ askForm.addEventListener('submit', async (e) => {
   }
 });
 
-// Settings Modal
+// Settings Modal (API Key & Model)
 function openSettings() {
   keyTestResult.textContent = '';
   settingsModal.classList.remove('hidden');
@@ -449,24 +567,9 @@ testKeyBtn.addEventListener('click', async () => {
 });
 
 saveSettingsBtn.addEventListener('click', async () => {
-  const payload = {
-    model: modelSelect.value,
-    voice: voiceSelect.value,
-    speechRate: speechRateSelect.value,
-    pagesPerChunk: Number(pagesPerChunkSelect.value) || 2,
-    hotkeyMode: hotkeyModeSelect.value,
-    hotkeyEnabled: hotkeyEnabledChk.checked
-  };
-  if (apiKeyInput.value.trim()) {
-    payload.apiKey = apiKeyInput.value.trim();
-  }
-  const res = await fetch('/api/config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  const data = await res.json();
-  applyConfig(data.config);
+  const payload = { model: modelSelect.value };
+  if (apiKeyInput.value.trim()) payload.apiKey = apiKeyInput.value.trim();
+  await saveConfigPartial(payload);
   apiKeyInput.value = '';
   closeSettings();
 });
@@ -478,12 +581,21 @@ function applyConfig(cfg) {
     ? `Saved key (${cfg.maskedKey}) — leave blank to keep`
     : 'Paste your Gemini API key...';
   modelSelect.value = cfg.model;
-  voiceSelect.value = cfg.voice;
-  speechRateSelect.value = cfg.speechRate;
-  pagesPerChunkSelect.value = String(cfg.pagesPerChunk || 2);
-  pdfStyleSelect.value = cfg.style || 'simple';
+
+  voiceCards.forEach(c => c.classList.toggle('active', c.dataset.voice === cfg.voice));
+  const spd = Number(cfg.speechSpeed) || 1.05;
+  speechSpeedSlider.value = String(spd);
+  speedValueLabel.textContent = speedLabelText(spd);
+
+  styleSelect.value = cfg.style || 'simple';
   hotkeyModeSelect.value = cfg.hotkeyMode || 'any';
   hotkeyEnabledChk.checked = cfg.hotkeyEnabled !== false;
+  pagesPerChunkSelect.value = String(cfg.pagesPerChunk || 2);
+
+  mouseFollowChk.checked = cfg.mouseFollow !== false;
+  mouseSubControls.style.opacity = mouseFollowChk.checked ? '1' : '0.45';
+  mouseGranularitySelect.value = cfg.mouseGranularity || 'word';
+  mouseStyleSelect.value = cfg.mouseStyle || 'smooth';
 }
 
 // WebSocket live updates
@@ -528,6 +640,7 @@ async function init() {
   const data = await res.json();
   applyConfig(data.config);
   updateHotkeyPill(data.hotkeyStatus);
+  autostartChk.checked = Boolean(data.autostartEnabled);
   connectWs();
 }
 

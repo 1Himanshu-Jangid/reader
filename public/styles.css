@@ -26,7 +26,7 @@ body {
 }
 
 .app {
-  max-width: 560px;
+  max-width: 580px;
   margin: 0 auto;
   padding: 16px;
   display: flex;
@@ -83,7 +83,12 @@ h3 {
 
 .muted {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12.5px;
+}
+
+.tiny-note {
+  margin: 4px 0 0;
+  font-size: 11.5px;
 }
 
 .topbar-actions {
@@ -239,6 +244,7 @@ h3 {
 input[type="range"] {
   width: 100%;
   accent-color: var(--accent);
+  cursor: pointer;
 }
 
 .time-row {
@@ -307,14 +313,18 @@ input[type="range"] {
   gap: 8px;
 }
 
+.tabs-3 {
+  grid-template-columns: 1.15fr 1fr 0.9fr;
+}
+
 .tab {
   background: var(--surface);
   color: var(--muted);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 9px;
+  padding: 9px 6px;
   font-weight: 600;
-  font-size: 13px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 
@@ -327,11 +337,92 @@ input[type="range"] {
 .tab-panel {
   display: none;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .tab-panel.active {
   display: flex;
+}
+
+.section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.section-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.speed-badge {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.voice-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.voice-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  padding: 10px 12px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.voice-card:hover {
+  border-color: #4b5563;
+}
+
+.voice-card.active {
+  border-color: var(--accent);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.voice-emoji {
+  font-size: 22px;
+}
+
+.mouse-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.strong-label {
+  color: var(--text) !important;
+  font-weight: 600;
+  font-size: 13px !important;
+}
+
+.toggles-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  justify-content: space-between;
 }
 
 .drop-zone {
@@ -486,7 +577,6 @@ kbd {
   color: #fbbf24;
 }
 
-/* Modal */
 .modal {
   position: fixed;
   inset: 0;
