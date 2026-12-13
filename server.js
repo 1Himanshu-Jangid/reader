@@ -10,7 +10,7 @@ const { loadConfig, saveConfig, toPublicConfig, speedToRate } = require('./servi
 const { AUDIO_DIR, INDIAN_VOICES, synthesizeToFile, cleanTextForSpeech, splitForTts } = require('./services/tts');
 const { explainScreenImage, explainPdfChunk, askFollowUp, testApiKey } = require('./services/gemini');
 const { extractPdfPages } = require('./services/pdf');
-const { getContentLines, buildVerbatimTimeline, buildAnchoredTimeline } = require('./services/mouseTimeline');
+const { getContentLines, buildVerbatimTimeline, buildAnchoredTimeline, findNewLinesAfterScroll } = require('./services/mouseTimeline');
 
 const PORT = process.env.PORT || 4789;
 const HOST = '127.0.0.1';
@@ -19,6 +19,7 @@ const SCREEN_PATH = path.join(TEMP_DIR, 'screen.png');
 const HOTKEY_SCRIPT = path.join(__dirname, 'scripts', 'hotkey.ps1');
 const CAPTURE_SCRIPT = path.join(__dirname, 'scripts', 'capture.ps1');
 const OCR_SCRIPT = path.join(__dirname, 'scripts', 'ocr.ps1');
+const SCROLL_SCRIPT = path.join(__dirname, 'scripts', 'scroll-down.ps1');
 const PLAY_AUDIO_SCRIPT = path.join(__dirname, 'scripts', 'play-audio.ps1');
 const TRAY_SCRIPT = path.join(__dirname, 'scripts', 'tray.ps1');
 const STARTUP_SHORTCUT_PATH = path.join(
@@ -198,7 +199,7 @@ async function playBlocksStreamingNatively(blocks, {
   const preparedBlocks = expandBlocksForFastStart(blocks);
   if (!preparedBlocks.length) {
     isNativePlaying = false;
-    return null;
+    return { firstAudio: null, donePromise: Promise.resolve(false) };
   }
 
   const first = await synthesizeBlockWithTimeline(preparedBlocks[0], {
@@ -212,13 +213,14 @@ async function playBlocksStreamingNatively(blocks, {
 
   if (token !== nativePlayToken) {
     isNativePlaying = false;
-    return first.audio;
+    return { firstAudio: first.audio, donePromise: Promise.resolve(false) };
   }
 
   writeLog(`First speech chunk ready (${first.audio.fileName}, ${preparedBlocks.length} chunks, ${first.timeline.length} mouse points)`);
   setStatus('speaking', 'Speaking on PC...');
 
-  (async () => {
+  const donePromise = (async () => {
+    let completedNormally = false;
     try {
       const restPromises = preparedBlocks.slice(1).map(b =>
         synthesizeBlockWithTimeline(b, {
@@ -239,18 +241,22 @@ async function playBlocksStreamingNatively(blocks, {
         if (!nextItem || token !== nativePlayToken) break;
         await playSingleMp3Promise(nextItem.audio.fileName, nextItem.timeline, mouseStyle);
       }
+
+      if (token === nativePlayToken) {
+        completedNormally = true;
+      }
+    } catch (err) {
+      writeLog('Native playback queue error: ' + err.message);
     } finally {
       if (token === nativePlayToken) {
         isNativePlaying = false;
         setStatus('idle', 'Ready');
       }
     }
-  })().catch((err) => {
-    isNativePlaying = false;
-    writeLog('Native playback queue error: ' + err.message);
-  });
+    return completedNormally;
+  })();
 
-  return first.audio;
+  return { firstAudio: first.audio, donePromise };
 }
 
 function startHotkeyListener() {
@@ -377,6 +383,30 @@ function extractScreenOcr(imagePath) {
   });
 }
 
+function scrollScreenDown(x = -1, y = -1, notches = 6) {
+  return new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SCROLL_SCRIPT, '-X', String(x), '-Y', String(y), '-Notches', String(notches)],
+      { windowsHide: true, timeout: 6000 },
+      () => resolve()
+    );
+  });
+}
+
+function getMedianScrollPoint(lines, ocrData) {
+  if (!lines || !lines.length) {
+    return {
+      x: Math.round((ocrData?.width || 1920) / 2),
+      y: Math.round((ocrData?.height || 1080) / 2)
+    };
+  }
+  const mid = lines[Math.floor(lines.length / 2)];
+  const x = Math.round((mid.startX + mid.endX) / 2);
+  const y = Math.round(mid.y);
+  return { x, y };
+}
+
 async function handleScreenTrigger(customCommand = '', { playNatively = false } = {}) {
   if (isCapturingScreen) return null;
   isCapturingScreen = true;
@@ -385,99 +415,149 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
     activeJob.cancelled = true;
     activeJob = null;
   }
-  const startedAt = Date.now();
+
+  let firstItem = null;
+  let prevContentLines = [];
+  let prevSpokenSummary = '';
 
   try {
-    const cfg = loadConfig();
-    if (!cfg.apiKey && cfg.style !== 'verbatim') {
-      throw new Error('Please add your Gemini API key in Settings first.');
-    }
+    const maxScreens = playNatively ? 40 : 1;
 
-    setStatus('capturing', 'Capturing screen...');
-    writeLog('Capturing screen...');
-    const { base64, resolution } = await captureScreenPng();
-    if (myToken !== screenTriggerToken) return null;
-    writeLog(`Screen captured (${resolution}, ${base64.length} b64 chars)`);
-
-    let ocrData = null;
-    let contentLines = [];
-    if (cfg.mouseFollow || cfg.style === 'verbatim') {
-      ocrData = await extractScreenOcr(SCREEN_PATH);
-      if (myToken !== screenTriggerToken) return null;
-      contentLines = getContentLines(ocrData);
-      writeLog(`OCR extracted ${contentLines.length} content lines`);
-    }
-
-    let fullText = '';
-    let blocks = [];
-    const isVerbatim = cfg.style === 'verbatim';
-
-    if (isVerbatim && contentLines.length > 0) {
-      fullText = contentLines.map(l => l.text).join(' ');
-      blocks = [{
-        startLine: contentLines[0].lineNumber,
-        endLine: contentLines[contentLines.length - 1].lineNumber,
-        text: fullText
-      }];
-    } else {
-      if (!cfg.apiKey) {
+    for (let screenIdx = 0; screenIdx < maxScreens; screenIdx++) {
+      if (myToken !== screenTriggerToken) break;
+      const startedAt = Date.now();
+      const cfg = loadConfig();
+      if (!cfg.apiKey && cfg.style !== 'verbatim') {
         throw new Error('Please add your Gemini API key in Settings first.');
       }
-      setStatus('thinking', 'Reading and simplifying screen content...');
-      const result = await explainScreenImage({
-        apiKey: cfg.apiKey,
-        model: cfg.model,
-        imageBase64: base64,
-        style: cfg.style,
-        customCommand,
-        ocrLines: contentLines
-      });
-      if (myToken !== screenTriggerToken) return null;
-      fullText = result.fullText;
-      blocks = result.blocks;
-      writeLog(`Gemini explanation ready (${fullText.length} chars, ${blocks.length} blocks)`);
+
+      setStatus('capturing', screenIdx === 0 ? 'Capturing screen...' : 'Scrolling to next lines...');
+      writeLog(screenIdx === 0 ? 'Capturing screen...' : `Capturing scrolled screen #${screenIdx + 1}...`);
+      const { base64, resolution } = await captureScreenPng();
+      if (myToken !== screenTriggerToken) break;
+
+      let ocrData = null;
+      let allContentLines = [];
+      let linesToRead = [];
+
+      if (cfg.mouseFollow || cfg.style === 'verbatim' || cfg.autoScrollScreen) {
+        ocrData = await extractScreenOcr(SCREEN_PATH);
+        if (myToken !== screenTriggerToken) break;
+        allContentLines = getContentLines(ocrData);
+      }
+
+      if (screenIdx > 0) {
+        const diff = findNewLinesAfterScroll(prevContentLines, allContentLines);
+        if (!diff.hasMore) {
+          writeLog('Reached end of scrollable content. Stopping auto-scroll.');
+          playBeep(660, 70);
+          break;
+        }
+        linesToRead = diff.newLines;
+      } else {
+        linesToRead = allContentLines;
+      }
+
+      prevContentLines = allContentLines;
+
+      let fullText = '';
+      let blocks = [];
+      const isVerbatim = cfg.style === 'verbatim';
+
+      if (isVerbatim && linesToRead.length > 0) {
+        fullText = linesToRead.map(l => l.text).join(' ');
+        blocks = [{
+          startLine: linesToRead[0].lineNumber,
+          endLine: linesToRead[linesToRead.length - 1].lineNumber,
+          text: fullText
+        }];
+      } else {
+        if (!cfg.apiKey) {
+          throw new Error('Please add your Gemini API key in Settings first.');
+        }
+        setStatus('thinking', screenIdx === 0 ? 'Reading screen...' : 'Reading newly scrolled lines...');
+        const result = await explainScreenImage({
+          apiKey: cfg.apiKey,
+          model: cfg.model,
+          imageBase64: base64,
+          style: cfg.style,
+          customCommand,
+          ocrLines: linesToRead,
+          isContinuation: screenIdx > 0,
+          previousContext: prevSpokenSummary
+        });
+        if (myToken !== screenTriggerToken) break;
+        fullText = result.fullText;
+        blocks = result.blocks;
+      }
+
+      prevSpokenSummary = fullText;
+      setStatus('synthesizing', 'Generating voice...');
+
+      let audioUrl = '';
+      let donePromise = Promise.resolve(false);
+      if (playNatively) {
+        const playback = await playBlocksStreamingNatively(blocks, {
+          voice: cfg.voice,
+          rate: cfg.speechRate,
+          ocrData,
+          mouseFollow: Boolean(cfg.mouseFollow),
+          mouseGranularity: cfg.mouseGranularity || 'word',
+          mouseStyle: cfg.mouseStyle || 'smooth',
+          isVerbatim
+        });
+        if (myToken !== screenTriggerToken) break;
+        audioUrl = playback?.firstAudio?.url || '';
+        donePromise = playback?.donePromise || Promise.resolve(false);
+      } else {
+        const audio = await synthesizeToFile(fullText, {
+          voice: cfg.voice,
+          rate: cfg.speechRate
+        });
+        audioUrl = audio.url;
+      }
+
+      const elapsedMs = Date.now() - startedAt;
+      const item = {
+        id: `scr-${Date.now()}`,
+        source: 'screen',
+        title: screenIdx === 0
+          ? `Screen Capture (${new Date().toLocaleTimeString()})`
+          : `Continued Reading • Part ${screenIdx + 1}`,
+        subtitle: `${resolution || 'Screen'} • Ready in ${(elapsedMs / 1000).toFixed(1)}s`,
+        text: fullText,
+        audioUrl,
+        createdAt: Date.now()
+      };
+      if (!firstItem) firstItem = item;
+
+      if (!playNatively) {
+        setStatus('idle', `Ready in ${(elapsedMs / 1000).toFixed(1)}s`);
+      }
+      broadcast({ type: 'play_item', item, playedNatively: playNatively });
+
+      if (!playNatively || !cfg.autoScrollScreen) {
+        break;
+      }
+
+      const finishedNaturally = await donePromise;
+      if (!finishedNaturally || myToken !== screenTriggerToken) {
+        break;
+      }
+
+      // Check latest config in case user toggled autoScrollScreen off mid-read
+      const latestCfg = loadConfig();
+      if (!latestCfg.autoScrollScreen) break;
+
+      const scrollPt = getMedianScrollPoint(allContentLines, ocrData);
+      writeLog(`Auto-scrolling down at (${scrollPt.x}, ${scrollPt.y})...`);
+      await new Promise(r => setTimeout(r, 350));
+      if (myToken !== screenTriggerToken) break;
+      await scrollScreenDown(scrollPt.x, scrollPt.y, 6);
+      await new Promise(r => setTimeout(r, 450));
     }
 
-    setStatus('synthesizing', 'Generating Indian English voice...');
-    let audioUrl = '';
-    if (playNatively) {
-      const firstAudio = await playBlocksStreamingNatively(blocks, {
-        voice: cfg.voice,
-        rate: cfg.speechRate,
-        ocrData,
-        mouseFollow: Boolean(cfg.mouseFollow),
-        mouseGranularity: cfg.mouseGranularity || 'word',
-        mouseStyle: cfg.mouseStyle || 'smooth',
-        isVerbatim
-      });
-      if (myToken !== screenTriggerToken) return null;
-      audioUrl = firstAudio?.url || '';
-      writeLog(`Streaming native playback started (${((Date.now() - startedAt) / 1000).toFixed(1)}s)`);
-    } else {
-      const audio = await synthesizeToFile(fullText, {
-        voice: cfg.voice,
-        rate: cfg.speechRate
-      });
-      audioUrl = audio.url;
-      writeLog(`TTS audio ready (${audio.fileName})`);
-    }
-
-    const elapsedMs = Date.now() - startedAt;
-    const item = {
-      id: `scr-${Date.now()}`,
-      source: 'screen',
-      title: `Screen Capture (${new Date().toLocaleTimeString()})`,
-      subtitle: `${resolution || 'Screen'} • Ready in ${(elapsedMs / 1000).toFixed(1)}s`,
-      text: fullText,
-      audioUrl,
-      createdAt: Date.now()
-    };
-
-    if (!playNatively) {
-      setStatus('idle', `Ready in ${(elapsedMs / 1000).toFixed(1)}s`);
-    }
-    broadcast({ type: 'play_item', item, playedNatively: playNatively });
-    return item;
+    return firstItem;
   } catch (err) {
     if (myToken === screenTriggerToken) {
       setStatus('error', err.message || 'Failed to read screen');

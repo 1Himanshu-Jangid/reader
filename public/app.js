@@ -26,6 +26,7 @@ const mouseFollowChk = document.getElementById('mouseFollowChk');
 const mouseSubControls = document.getElementById('mouseSubControls');
 const mouseGranularitySelect = document.getElementById('mouseGranularitySelect');
 const mouseStyleSelect = document.getElementById('mouseStyleSelect');
+const autoScrollChk = document.getElementById('autoScrollChk');
 const hotkeyEnabledChk = document.getElementById('hotkeyEnabledChk');
 const autostartChk = document.getElementById('autostartChk');
 
@@ -270,7 +271,7 @@ hotkeyModeSelect.addEventListener('change', () => {
 });
 
 mouseFollowChk.addEventListener('change', () => {
-  mouseSubControls.style.opacity = mouseFollowChk.checked ? '1' : '0.45';
+  mouseSubControls.classList.toggle('hidden', !mouseFollowChk.checked);
   saveConfigPartial({ mouseFollow: mouseFollowChk.checked });
 });
 
@@ -280,6 +281,10 @@ mouseGranularitySelect.addEventListener('change', () => {
 
 mouseStyleSelect.addEventListener('change', () => {
   saveConfigPartial({ mouseStyle: mouseStyleSelect.value });
+});
+
+autoScrollChk.addEventListener('change', () => {
+  saveConfigPartial({ autoScrollScreen: autoScrollChk.checked });
 });
 
 hotkeyEnabledChk.addEventListener('change', () => {
@@ -593,9 +598,10 @@ function applyConfig(cfg) {
   pagesPerChunkSelect.value = String(cfg.pagesPerChunk || 2);
 
   mouseFollowChk.checked = cfg.mouseFollow !== false;
-  mouseSubControls.style.opacity = mouseFollowChk.checked ? '1' : '0.45';
+  mouseSubControls.classList.toggle('hidden', !mouseFollowChk.checked);
   mouseGranularitySelect.value = cfg.mouseGranularity || 'word';
   mouseStyleSelect.value = cfg.mouseStyle || 'smooth';
+  autoScrollChk.checked = cfg.autoScrollScreen !== false;
 }
 
 // WebSocket live updates

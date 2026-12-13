@@ -15,7 +15,8 @@ const DEFAULTS = {
   hotkeyMode: 'any',
   mouseFollow: true,
   mouseGranularity: 'word',
-  mouseStyle: 'smooth'
+  mouseStyle: 'smooth',
+  autoScrollScreen: true
 };
 
 function speedToRate(speed) {
@@ -80,7 +81,8 @@ function toPublicConfig(cfg) {
     hotkeyMode: cfg.hotkeyMode,
     mouseFollow: cfg.mouseFollow,
     mouseGranularity: cfg.mouseGranularity,
-    mouseStyle: cfg.mouseStyle
+    mouseStyle: cfg.mouseStyle,
+    autoScrollScreen: cfg.autoScrollScreen
   };
 }
 

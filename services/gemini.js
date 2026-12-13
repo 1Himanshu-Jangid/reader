@@ -105,7 +105,16 @@ function parseAnchoredBlocks(rawText, fallbackStart = 1, fallbackEnd = 999) {
   return blocks.length ? blocks : [{ startLine: fallbackStart, endLine: fallbackEnd, text: rawText.replace(regex, '').trim() }];
 }
 
-async function explainScreenImage({ apiKey, model, imageBase64, style, customCommand, ocrLines = [] }) {
+async function explainScreenImage({
+  apiKey,
+  model,
+  imageBase64,
+  style,
+  customCommand,
+  ocrLines = [],
+  isContinuation = false,
+  previousContext = ''
+}) {
   const hasLines = Array.isArray(ocrLines) && ocrLines.length > 0;
 
   const systemInstruction = [
@@ -121,9 +130,13 @@ async function explainScreenImage({ apiKey, model, imageBase64, style, customCom
     ? '\n\nDetected screen lines for reference:\n' + ocrLines.slice(0, 120).map(l => `[L${l.lineNumber}] ${l.text}`).join('\n')
     : '';
 
-  const userPrompt = (customCommand && customCommand.trim()
-    ? `Follow the user's command: "${customCommand.trim()}". Read and explain the main content visible on the screen thoroughly in simple words without missing important details. Ignore tiny OS taskbar/window chrome unless relevant.`
-    : 'Look at what is visible on this screen (such as a PDF page, article, slides, code, or notes). Read through and explain everything in the main content area in simple, easy-to-understand words while covering every point completely.') + linesPreview;
+  const basePrompt = isContinuation
+    ? `The screen just scrolled down to show more text. ${previousContext ? `Previous context: ${previousContext.slice(-350)}. ` : ''}Continue explaining smoothly without repeating earlier content or saying hello. Read and explain ONLY the newly scrolled lines listed below in simple words without skipping any point.`
+    : (customCommand && customCommand.trim()
+      ? `Follow the user's command: "${customCommand.trim()}". Read and explain the main content visible on the screen thoroughly in simple words without missing important details. Ignore tiny OS taskbar/window chrome unless relevant.`
+      : 'Look at what is visible on this screen (such as a PDF page, article, slides, code, or notes). Read through and explain everything in the main content area in simple, easy-to-understand words while covering every point completely.');
+
+  const userPrompt = basePrompt + linesPreview;
 
   const raw = await callGemini({
     apiKey,

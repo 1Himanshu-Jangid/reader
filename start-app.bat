@@ -12,7 +12,7 @@ if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" set "EDGE_P
 if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" set "EDGE_PATH=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
 
 if defined EDGE_PATH (
-  start "" "%EDGE_PATH%" --app=http://127.0.0.1:4789 --window-size=560,820
+  start "" "%EDGE_PATH%" --app=http://127.0.0.1:4789 --window-size=500,820
 ) else (
   start "" "http://127.0.0.1:4789"
 )

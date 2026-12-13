@@ -118,8 +118,39 @@ function buildAnchoredTimeline({ wordTimings, startLine, endLine, ocrData, granu
   return events;
 }
 
+function findNewLinesAfterScroll(prevLines, nextLines) {
+  const normLine = (s) => String(s || '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const prevSet = new Set(
+    (prevLines || []).map(l => normLine(l.text)).filter(t => t.length >= 4)
+  );
+
+  // Find the lowest line in nextLines that already existed in prevLines (overlap region)
+  let lastOverlapIdx = -1;
+  for (let i = 0; i < (nextLines || []).length; i++) {
+    const t = normLine(nextLines[i].text);
+    if (t.length >= 6 && prevSet.has(t)) {
+      lastOverlapIdx = i;
+    }
+  }
+
+  // Prefer lines strictly below the last overlapping line, plus any genuinely unseen lines
+  const candidates = lastOverlapIdx >= 0 && lastOverlapIdx < nextLines.length - 1
+    ? nextLines.slice(lastOverlapIdx + 1)
+    : (nextLines || []).filter(l => {
+        const t = normLine(l.text);
+        return t.length >= 4 && !prevSet.has(t);
+      });
+
+  const meaningful = candidates.filter(l => normLine(l.text).length >= 4);
+  return {
+    hasMore: meaningful.length >= 2 || candidates.reduce((acc, l) => acc + l.text.length, 0) >= 25,
+    newLines: candidates
+  };
+}
+
 module.exports = {
   getContentLines,
   buildVerbatimTimeline,
-  buildAnchoredTimeline
+  buildAnchoredTimeline,
+  findNewLinesAfterScroll
 };
