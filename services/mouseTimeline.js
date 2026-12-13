@@ -4,7 +4,7 @@ function normWord(s) {
 
 function getContentLines(ocrData) {
   if (!ocrData || !Array.isArray(ocrData.lines)) return [];
-  const maxY = (ocrData.height || 1080) - 48; // Ignore Windows taskbar at very bottom
+  const maxY = (ocrData.height || 1080) - 48;
   return ocrData.lines.filter(l => l.y > 0 && l.y < maxY && Array.isArray(l.words) && l.words.length > 0);
 }
 
@@ -20,10 +20,18 @@ function buildVerbatimTimeline({ wordTimings, ocrData, granularity = 'word' }) {
         norm: normWord(w.text),
         x: w.x,
         y: w.y,
+        bx: w.bx ?? (w.x - 16),
+        by: w.by ?? (w.y - 10),
+        bw: w.bw ?? 32,
+        bh: w.bh ?? 20,
         lineNumber: line.lineNumber,
         lineStartX: line.startX,
         lineEndX: line.endX,
         lineY: line.y,
+        lineBx: line.bx ?? line.startX,
+        lineBy: line.by ?? (line.y - 10),
+        lineBw: line.bw ?? Math.max(40, line.endX - line.startX),
+        lineBh: line.bh ?? 22,
         isLineStart: i === 0,
         isLineEnd: i === line.words.length - 1
       });
@@ -53,7 +61,6 @@ function buildVerbatimTimeline({ wordTimings, ocrData, granularity = 'word' }) {
     if (matchedIdx !== -1) {
       cursor = matchedIdx;
     } else {
-      // Proportional fallback if punctuation or number phrasing differs
       const ratio = wordTimings.length > 1 ? i / (wordTimings.length - 1) : 0;
       cursor = Math.min(ocrWords.length - 1, Math.round(ratio * (ocrWords.length - 1)));
     }
@@ -62,12 +69,36 @@ function buildVerbatimTimeline({ wordTimings, ocrData, granularity = 'word' }) {
     if (granularity === 'line') {
       if (w.lineNumber !== lastLine) {
         lastLine = w.lineNumber;
-        events.push({ tMs: spoken.tMs, x: w.lineStartX, y: w.lineY });
+        events.push({
+          tMs: spoken.tMs,
+          x: w.lineStartX,
+          y: w.lineY,
+          bx: w.lineBx,
+          by: w.lineBy,
+          bw: w.lineBw,
+          bh: w.lineBh
+        });
       } else if (w.isLineEnd) {
-        events.push({ tMs: spoken.tMs, x: w.lineEndX, y: w.lineY });
+        events.push({
+          tMs: spoken.tMs,
+          x: w.lineEndX,
+          y: w.lineY,
+          bx: w.lineBx,
+          by: w.lineBy,
+          bw: w.lineBw,
+          bh: w.lineBh
+        });
       }
     } else {
-      events.push({ tMs: spoken.tMs, x: w.x, y: w.y });
+      events.push({
+        tMs: spoken.tMs,
+        x: w.x,
+        y: w.y,
+        bx: w.bx,
+        by: w.by,
+        bw: w.bw,
+        bh: w.bh
+      });
     }
 
     if (matchedIdx !== -1 && cursor + 1 < ocrWords.length) {
@@ -87,18 +118,30 @@ function buildAnchoredTimeline({ wordTimings, startLine, endLine, ocrData, granu
 
   const targets = [];
   for (const line of targetLines) {
+    const lBx = line.bx ?? line.startX;
+    const lBy = line.by ?? (line.y - 10);
+    const lBw = line.bw ?? Math.max(40, line.endX - line.startX);
+    const lBh = line.bh ?? 22;
+
     if (granularity === 'line') {
-      targets.push({ x: line.startX, y: line.y });
+      targets.push({ x: line.startX, y: line.y, bx: lBx, by: lBy, bw: lBw, bh: lBh });
       if (line.words.length > 2) {
         const mid = line.words[Math.floor(line.words.length / 2)];
-        targets.push({ x: mid.x, y: mid.y });
+        targets.push({ x: mid.x, y: mid.y, bx: lBx, by: lBy, bw: lBw, bh: lBh });
       }
       if (line.endX !== line.startX) {
-        targets.push({ x: line.endX, y: line.y });
+        targets.push({ x: line.endX, y: line.y, bx: lBx, by: lBy, bw: lBw, bh: lBh });
       }
     } else {
       for (const w of line.words) {
-        targets.push({ x: w.x, y: w.y });
+        targets.push({
+          x: w.x,
+          y: w.y,
+          bx: w.bx ?? (w.x - 16),
+          by: w.by ?? (w.y - 10),
+          bw: w.bw ?? 32,
+          bh: w.bh ?? 20
+        });
       }
     }
   }
@@ -113,7 +156,7 @@ function buildAnchoredTimeline({ wordTimings, startLine, endLine, ocrData, granu
   for (let i = 0; i < targets.length; i++) {
     const frac = targets.length > 1 ? i / targets.length : 0;
     const tMs = Math.round(firstT + frac * totalDur);
-    events.push({ tMs, x: targets[i].x, y: targets[i].y });
+    events.push({ tMs, ...targets[i] });
   }
   return events;
 }
@@ -124,7 +167,6 @@ function findNewLinesAfterScroll(prevLines, nextLines) {
     (prevLines || []).map(l => normLine(l.text)).filter(t => t.length >= 4)
   );
 
-  // Find the lowest line in nextLines that already existed in prevLines (overlap region)
   let lastOverlapIdx = -1;
   for (let i = 0; i < (nextLines || []).length; i++) {
     const t = normLine(nextLines[i].text);
@@ -133,7 +175,6 @@ function findNewLinesAfterScroll(prevLines, nextLines) {
     }
   }
 
-  // Prefer lines strictly below the last overlapping line, plus any genuinely unseen lines
   const candidates = lastOverlapIdx >= 0 && lastOverlapIdx < nextLines.length - 1
     ? nextLines.slice(lastOverlapIdx + 1)
     : (nextLines || []).filter(l => {

@@ -1,7 +1,10 @@
 param(
     [Parameter(Mandatory=$true)][string]$AudioPath,
     [string]$TimelinePath = "",
-    [ValidateSet("smooth","snap")][string]$MoveStyle = "smooth"
+    [ValidateSet("smooth","snap")][string]$MoveStyle = "smooth",
+    [int]$MoveMouse = 1,
+    [int]$EmitRect = 0,
+    [double]$SpeedRatio = 1.0
 )
 
 Add-Type -AssemblyName PresentationCore
@@ -48,8 +51,10 @@ $script:userGrabbedMouse = $false
 $script:hasMovedOnce = $false
 $script:lastSetX = 0
 $script:lastSetY = 0
+$script:isPaused = $false
 
 function Move-CursorSmooth([int]$tx, [int]$ty) {
+    if ($MoveMouse -eq 0 -or $script:userGrabbedMouse) { return }
     $pt = New-Object MouseHelper+POINT
     [MouseHelper]::GetCursorPos([ref]$pt) | Out-Null
 
@@ -98,11 +103,40 @@ $player.add_MediaFailed({
     $dispatcher.BeginInvokeShutdown([System.Windows.Threading.DispatcherPriority]::Background) | Out-Null
 })
 
-# Mouse sync timer (ticks every 35ms synced to actual MediaPlayer.Position)
+# Listen to stdin commands (PAUSE, RESUME, RATE:1.25) on background thread
+[System.Threading.Tasks.Task]::Run([Action]{
+    try {
+        while ($true) {
+            $cmd = [Console]::In.ReadLine()
+            if ($null -eq $cmd) { break }
+            $c = $cmd.Trim()
+            if ($c -eq "PAUSE") {
+                $dispatcher.BeginInvoke([Action]{
+                    $script:isPaused = $true
+                    $player.Pause()
+                }) | Out-Null
+            } elseif ($c -eq "RESUME") {
+                $dispatcher.BeginInvoke([Action]{
+                    $script:isPaused = $false
+                    $player.Play()
+                }) | Out-Null
+            } elseif ($c.StartsWith("RATE:")) {
+                $rStr = $c.Substring(5)
+                [double]$rVal = 1.0
+                if ([double]::TryParse($rStr, [System.Globalization.NumberStyles]::Any, [System.Globalization.CultureInfo]::InvariantCulture, [ref]$rVal)) {
+                    $dispatcher.BeginInvoke([Action]{
+                        $player.SpeedRatio = [Math]::Max(0.5, [Math]::Min(2.5, $rVal))
+                    }) | Out-Null
+                }
+            }
+        }
+    } catch {}
+}) | Out-Null
+
 $syncTimer = New-Object System.Windows.Threading.DispatcherTimer
 $syncTimer.Interval = [TimeSpan]::FromMilliseconds(35)
 $syncTimer.add_Tick({
-    if ($script:userGrabbedMouse -or $script:nextIdx -ge $timeline.Count) { return }
+    if ($script:isPaused -or $script:nextIdx -ge $timeline.Count) { return }
     $posMs = $player.Position.TotalMilliseconds
     while ($script:nextIdx -lt $timeline.Count -and $timeline[$script:nextIdx].tMs -le ($posMs + 20)) {
         $target = $timeline[$script:nextIdx]
@@ -110,11 +144,14 @@ $syncTimer.add_Tick({
         if ($script:nextIdx -lt $timeline.Count -and $timeline[$script:nextIdx].tMs -le ($posMs + 20)) {
             continue
         }
+        if ($EmitRect -eq 1 -and $null -ne $target.bx) {
+            [Console]::WriteLine("RECT:$($target.bx),$($target.by),$($target.bw),$($target.bh)")
+            [Console]::Out.Flush()
+        }
         Move-CursorSmooth ([int]$target.x) ([int]$target.y)
     }
 })
 
-# Safety timeout (15 minutes max)
 $safetyTimer = New-Object System.Windows.Threading.DispatcherTimer
 $safetyTimer.Interval = [TimeSpan]::FromMinutes(15)
 $safetyTimer.add_Tick({
@@ -122,6 +159,7 @@ $safetyTimer.add_Tick({
 })
 
 $player.Open($uri)
+$player.SpeedRatio = [Math]::Max(0.5, [Math]::Min(2.5, $SpeedRatio))
 $player.Play()
 if ($timeline.Count -gt 0) { $syncTimer.Start() }
 $safetyTimer.Start()

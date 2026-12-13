@@ -2,12 +2,15 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
+const { resolveVoice } = require('./config');
 
 const AUDIO_DIR = path.join(__dirname, '..', 'temp', 'audio');
 
 const INDIAN_VOICES = [
-  { id: 'en-IN-NeerjaNeural', gender: 'Female', label: 'Neerja (Indian English - Female)' },
-  { id: 'en-IN-PrabhatNeural', gender: 'Male', label: 'Prabhat (Indian English - Male)' }
+  { id: 'en-IN-NeerjaNeural', gender: 'Female', lang: 'en-IN', label: 'Neerja (Indian English - Female)' },
+  { id: 'en-IN-PrabhatNeural', gender: 'Male', lang: 'en-IN', label: 'Prabhat (Indian English - Male)' },
+  { id: 'hi-IN-SwaraNeural', gender: 'Female', lang: 'hi-IN', label: 'Swara (Hindi - Female)' },
+  { id: 'hi-IN-MadhurNeural', gender: 'Male', lang: 'hi-IN', label: 'Madhur (Hindi - Male)' }
 ];
 
 function ensureAudioDir() {
@@ -38,6 +41,7 @@ function splitForTts(text, maxLen = 2400, firstMaxLen = maxLen) {
   let limit = firstMaxLen;
   while (remaining.length > limit) {
     let splitIdx = remaining.lastIndexOf('. ', limit);
+    if (splitIdx < limit * 0.35) splitIdx = remaining.lastIndexOf('। ', limit);
     if (splitIdx < limit * 0.35) splitIdx = remaining.lastIndexOf('? ', limit);
     if (splitIdx < limit * 0.35) splitIdx = remaining.lastIndexOf('! ', limit);
     if (splitIdx < limit * 0.35) splitIdx = remaining.lastIndexOf(' ', limit);
@@ -53,7 +57,6 @@ function splitForTts(text, maxLen = 2400, firstMaxLen = maxLen) {
 
 function parseMetadataChunk(rawText) {
   const timings = [];
-  // Metadata stream may emit one or multiple JSON objects
   const matches = rawText.match(/\{[\s\S]*?\}(?=\s*\{|\s*$)/g) || [rawText];
   for (const part of matches) {
     try {
@@ -70,9 +73,7 @@ function parseMetadataChunk(rawText) {
           });
         }
       }
-    } catch (_) {
-      // Ignore partial/malformed JSON fragments
-    }
+    } catch (_) {}
   }
   return timings;
 }
@@ -137,7 +138,70 @@ async function synthesizeToFile(rawText, { voice = 'en-IN-NeerjaNeural', rate = 
   };
 }
 
-function pruneOldAudioFiles(maxFiles = 80) {
+function parsePodcastTurns(rawText) {
+  const lines = String(rawText || '').split(/\r?\n/);
+  const turns = [];
+  let current = null;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const m = trimmed.match(/^(?:\*\*)?(NEERJA|SWARA|PRABHAT|MADHUR|HOST\s*1|HOST\s*2)\s*:(?:\*\*)?\s*(.*)$/i);
+    if (m) {
+      if (current && current.text.trim()) turns.push(current);
+      const tag = m[1].toUpperCase();
+      const gender = (tag === 'PRABHAT' || tag === 'MADHUR' || tag === 'HOST 2') ? 'male' : 'female';
+      const label = gender === 'male' ? 'Prabhat' : 'Neerja';
+      current = { gender, label, text: m[2] || '' };
+    } else if (current) {
+      current.text += ' ' + trimmed;
+    } else {
+      current = { gender: 'female', label: 'Neerja', text: trimmed };
+    }
+  }
+  if (current && current.text.trim()) turns.push(current);
+  return turns
+    .map(t => ({ ...t, text: cleanTextForSpeech(t.text) }))
+    .filter(t => t.text.length > 0);
+}
+
+async function synthesizePodcastToFile(rawText, { language = 'en-IN', rate = '+5%' } = {}) {
+  ensureAudioDir();
+  const turns = parsePodcastTurns(rawText);
+  if (!turns.length) {
+    return synthesizeToFile(rawText, { voice: resolveVoice({ language, voiceGender: 'female' }), rate });
+  }
+
+  const femaleVoice = resolveVoice({ language, voiceGender: 'female' });
+  const maleVoice = resolveVoice({ language, voiceGender: 'male' });
+
+  const buffers = await Promise.all(
+    turns.map(async (turn) => {
+      const voice = turn.gender === 'male' ? maleVoice : femaleVoice;
+      const segs = splitForTts(turn.text, 2000);
+      const segBufs = [];
+      for (const s of segs) {
+        const { buffer } = await synthesizeSegment(s, voice, rate, false);
+        segBufs.push(buffer);
+      }
+      return Buffer.concat(segBufs);
+    })
+  );
+
+  const fileName = `${Date.now()}-pod-${crypto.randomBytes(4).toString('hex')}.mp3`;
+  const filePath = path.join(AUDIO_DIR, fileName);
+  fs.writeFileSync(filePath, Buffer.concat(buffers));
+  pruneOldAudioFiles();
+
+  return {
+    fileName,
+    url: `/audio/${fileName}`,
+    cleanedText: turns.map(t => `${t.label}: ${t.text}`).join('\n'),
+    turns
+  };
+}
+
+function pruneOldAudioFiles(maxFiles = 90) {
   try {
     ensureAudioDir();
     const files = fs.readdirSync(AUDIO_DIR)
@@ -158,6 +222,8 @@ module.exports = {
   AUDIO_DIR,
   INDIAN_VOICES,
   synthesizeToFile,
+  synthesizePodcastToFile,
+  parsePodcastTurns,
   cleanTextForSpeech,
   splitForTts
 };

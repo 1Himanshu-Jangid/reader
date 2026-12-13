@@ -38,14 +38,28 @@ $lines = @()
 $idx = 1
 foreach ($line in $ocr.Lines) {
     $words = @()
+    $minX = [int]::MaxValue
+    $minY = [int]::MaxValue
+    $maxX = 0
+    $maxY = 0
     foreach ($w in $line.Words) {
         $r = $w.BoundingRect
+        $rx = [int][Math]::Round($r.X)
+        $ry = [int][Math]::Round($r.Y)
+        $rw = [int][Math]::Round($r.Width)
+        $rh = [int][Math]::Round($r.Height)
+        if ($rx -lt $minX) { $minX = $rx }
+        if ($ry -lt $minY) { $minY = $ry }
+        if (($rx + $rw) -gt $maxX) { $maxX = $rx + $rw }
+        if (($ry + $rh) -gt $maxY) { $maxY = $ry + $rh }
         $words += [PSCustomObject]@{
             text = $w.Text
             x = [int][Math]::Round($r.X + ($r.Width / 2))
             y = [int][Math]::Round($r.Y + ($r.Height / 2))
-            w = [int][Math]::Round($r.Width)
-            h = [int][Math]::Round($r.Height)
+            bx = $rx
+            by = $ry
+            bw = $rw
+            bh = $rh
         }
     }
     if ($words.Count -gt 0) {
@@ -57,6 +71,10 @@ foreach ($line in $ocr.Lines) {
             y = $first.y
             startX = $first.x
             endX = $last.x
+            bx = $minX
+            by = $minY
+            bw = [Math]::Max(8, $maxX - $minX)
+            bh = [Math]::Max(10, $maxY - $minY)
             words = $words
         }
         $idx++

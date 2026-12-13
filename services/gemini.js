@@ -9,6 +9,14 @@ const STYLE_PROMPTS = {
     'Read the text clearly and accurately in smooth spoken sentences without skipping anything.'
 };
 
+const LANGUAGE_PROMPTS = {
+  'en-IN': '',
+  'hi-IN':
+    'IMPORTANT LANGUAGE RULE: Write the entire explanation in natural, simple everyday Hindi using Devanagari script (for example "यह बताता है कि..."), keeping essential technical terms clear. Do NOT reply in English paragraphs—speak in clear Hindi.',
+  hinglish:
+    'IMPORTANT LANGUAGE RULE: Write in friendly Indian English mixed naturally with conversational Hinglish phrases (like "basically", "matlab", "yaani", "chaliye samajhte hain") so it sounds warm and effortless.'
+};
+
 const SPOKEN_RULES = [
   'Write ONLY plain spoken sentences suitable for text-to-speech.',
   'Do NOT use markdown formatting, asterisks, hashtags, bullet symbols, or numbered lists like "1.".',
@@ -16,8 +24,18 @@ const SPOKEN_RULES = [
   'Cover EVERY single fact, concept, rule, definition, number, and detail—do NOT skip or overly summarize away content.'
 ].join(' ');
 
-function getStylePrompt(style) {
-  return STYLE_PROMPTS[style] || STYLE_PROMPTS.simple;
+function getStylePrompt(style, language = 'en-IN') {
+  const base = STYLE_PROMPTS[style] || STYLE_PROMPTS.simple;
+  const lang = LANGUAGE_PROMPTS[language] || '';
+  return [base, lang].filter(Boolean).join(' ');
+}
+
+function getPodcastInstruction() {
+  return [
+    'PODCAST MODE: Format your response as an engaging, friendly two-host conversation between NEERJA and PRABHAT.',
+    'Start EVERY speaker turn on a new line with strictly "NEERJA:" or "PRABHAT:" (do not use bold or markdown).',
+    'Keep each turn 1 to 3 short, natural spoken sentences, bouncing back and forth smoothly while covering EVERY fact and detail without skipping.'
+  ].join(' ');
 }
 
 async function callGemini({ apiKey, model, parts, systemInstruction, maxOutputTokens = 2048 }) {
@@ -30,7 +48,7 @@ async function callGemini({ apiKey, model, parts, systemInstruction, maxOutputTo
   const body = {
     contents: [{ role: 'user', parts }],
     generationConfig: {
-      temperature: 0.35,
+      temperature: 0.4,
       maxOutputTokens
     }
   };
@@ -110,6 +128,8 @@ async function explainScreenImage({
   model,
   imageBase64,
   style,
+  language = 'en-IN',
+  podcastMode = false,
   customCommand,
   ocrLines = [],
   isContinuation = false,
@@ -119,10 +139,11 @@ async function explainScreenImage({
 
   const systemInstruction = [
     'You are an AI reading assistant helping a user understand whatever is currently displayed on their computer screen.',
-    getStylePrompt(style),
+    getStylePrompt(style, language),
     SPOKEN_RULES,
+    podcastMode ? getPodcastInstruction() : '',
     hasLines
-      ? 'Important: You are also given numbered lines [L1], [L2], ... from the screen. Organize your explanation in reading order into short 1-3 sentence blocks, and start EACH block on a new line with [LINES: start-end] (for example [LINES: 4-7]) showing which line numbers you are explaining. Never explain or read the [LINES: ...] tag itself.'
+      ? 'Important: You are also given numbered lines [L1], [L2], ... from the screen. Organize your explanation in reading order into short blocks, and start EACH block on a new line with [LINES: start-end] (for example [LINES: 4-7]) showing which line numbers are being explained. Never read or mention the [LINES: ...] tag itself.'
       : ''
   ].filter(Boolean).join(' ');
 
@@ -131,28 +152,26 @@ async function explainScreenImage({
     : '';
 
   const basePrompt = isContinuation
-    ? `The screen just scrolled down to show more text. ${previousContext ? `Previous context: ${previousContext.slice(-350)}. ` : ''}Continue explaining smoothly without repeating earlier content or saying hello. Read and explain ONLY the newly scrolled lines listed below in simple words without skipping any point.`
+    ? `The screen just scrolled down to show more text. ${previousContext ? `Previous context: ${previousContext.slice(-350)}. ` : ''}Continue smoothly without repeating earlier content or saying hello. Explain ONLY the newly scrolled lines listed below without skipping any point.`
     : (customCommand && customCommand.trim()
-      ? `Follow the user's command: "${customCommand.trim()}". Read and explain the main content visible on the screen thoroughly in simple words without missing important details. Ignore tiny OS taskbar/window chrome unless relevant.`
-      : 'Look at what is visible on this screen (such as a PDF page, article, slides, code, or notes). Read through and explain everything in the main content area in simple, easy-to-understand words while covering every point completely.');
-
-  const userPrompt = basePrompt + linesPreview;
+      ? `Follow the user's command: "${customCommand.trim()}". Read and explain the main content visible on the screen thoroughly without missing important details. Ignore tiny OS taskbar/window chrome unless relevant.`
+      : 'Look at what is visible on this screen (such as a PDF page, article, slides, code, or notes). Explain everything in the main content area thoroughly in simple words without skipping any point.');
 
   const raw = await callGemini({
     apiKey,
     model,
     systemInstruction,
     parts: [
-      { text: userPrompt },
+      { text: basePrompt + linesPreview },
       { inlineData: { mimeType: 'image/png', data: imageBase64 } }
     ],
-    maxOutputTokens: 2048
+    maxOutputTokens: 2400
   });
 
   const firstLine = hasLines ? ocrLines[0].lineNumber : 1;
   const lastLine = hasLines ? ocrLines[ocrLines.length - 1].lineNumber : 999;
   const blocks = parseAnchoredBlocks(raw, firstLine, lastLine);
-  const fullText = blocks.map(b => b.text).join(' ').trim();
+  const fullText = blocks.map(b => b.text).join('\n').trim();
 
   return { fullText, blocks };
 }
@@ -164,6 +183,8 @@ async function explainPdfChunk({
   totalPages,
   previousSummary,
   style,
+  language = 'en-IN',
+  podcastMode = false,
   customCommand
 }) {
   const startPage = pages[0].pageNumber;
@@ -171,9 +192,10 @@ async function explainPdfChunk({
 
   const systemInstruction = [
     'You are an AI tutor reading a multi-page PDF aloud in simple words so the user understands everything effortlessly without getting bored.',
-    getStylePrompt(style),
-    SPOKEN_RULES
-  ].join(' ');
+    getStylePrompt(style, language),
+    SPOKEN_RULES,
+    podcastMode ? getPodcastInstruction() : ''
+  ].filter(Boolean).join(' ');
 
   const pagesBlock = pages
     .map(p => `--- PAGE ${p.pageNumber} of ${totalPages} ---\n${p.text || '[Very little selectable text on this page]'}`)
@@ -181,7 +203,7 @@ async function explainPdfChunk({
 
   const prompt = [
     previousSummary ? `Brief context from earlier pages: ${previousSummary}\n` : '',
-    `Now explain Pages ${startPage} to ${endPage} (out of ${totalPages}) completely in simple spoken words.`,
+    `Now explain Pages ${startPage} to ${endPage} (out of ${totalPages}) completely.`,
     customCommand && customCommand.trim() ? `User command: ${customCommand.trim()}` : '',
     'Make sure you cover EVERY concept, fact, list item, and example from these pages so nothing is missed.',
     startPage === 1 ? 'Start with a quick one-sentence welcome to the document, then dive straight into Page 1.' : 'Continue naturally from the previous section without repeating greetings.',
@@ -195,7 +217,7 @@ async function explainPdfChunk({
     model,
     systemInstruction,
     parts: [{ text: prompt }],
-    maxOutputTokens: 3072
+    maxOutputTokens: 3200
   });
 
   const marker = '===CONTEXT===';
@@ -212,10 +234,10 @@ async function explainPdfChunk({
   };
 }
 
-async function askFollowUp({ apiKey, model, contextText, question, style }) {
+async function askFollowUp({ apiKey, model, contextText, question, style, language = 'en-IN' }) {
   const systemInstruction = [
     'You are an AI reading assistant answering a follow-up question about what the user was just listening to.',
-    getStylePrompt(style),
+    getStylePrompt(style, language),
     SPOKEN_RULES
   ].join(' ');
 

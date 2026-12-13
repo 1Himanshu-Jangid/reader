@@ -94,17 +94,24 @@
     <section id="controlsTab" class="tab-panel active">
       <div class="card group-card">
         <div class="row-between">
-          <span class="label-title">Voice</span>
+          <span class="label-title">Language &amp; Voice</span>
           <button id="previewVoiceBtn" class="text-btn" type="button">Test Voice</button>
         </div>
+
+        <div class="lang-segmented" id="langSegmented">
+          <button type="button" class="lang-pill active" data-lang="en-IN">Indian English</button>
+          <button type="button" class="lang-pill" data-lang="hi-IN">Hindi (हिन्दी)</button>
+          <button type="button" class="lang-pill" data-lang="hinglish">Hinglish</button>
+        </div>
+
         <div class="voice-segmented">
-          <button type="button" class="voice-card active" data-voice="en-IN-NeerjaNeural">
-            <strong>Neerja</strong>
-            <span>Female · Indian English</span>
+          <button type="button" class="voice-card active" data-gender="female">
+            <strong id="femaleVoiceName">Neerja</strong>
+            <span id="femaleVoiceSub">Female · Indian English</span>
           </button>
-          <button type="button" class="voice-card" data-voice="en-IN-PrabhatNeural">
-            <strong>Prabhat</strong>
-            <span>Male · Indian English</span>
+          <button type="button" class="voice-card" data-gender="male">
+            <strong id="maleVoiceName">Prabhat</strong>
+            <span id="maleVoiceSub">Male · Indian English</span>
           </button>
         </div>
 
@@ -119,11 +126,21 @@
 
       <div class="card list-card">
         <div class="list-row">
+          <div>
+            <div class="list-label">Two-Host Podcast Mode</div>
+            <div class="list-sub" id="podcastSubLabel">Neerja &amp; Prabhat discuss together</div>
+          </div>
+          <label class="switch">
+            <input id="podcastModeChk" type="checkbox" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="list-row">
           <span class="list-label">Reading Style</span>
           <select id="styleSelect" class="inline-select">
             <option value="simple">Simple Words</option>
             <option value="super_simple">Super Simple</option>
-            <option value="hinglish">Simple + Hinglish</option>
             <option value="verbatim">Exact Screen Words</option>
           </select>
         </div>
@@ -135,6 +152,28 @@
             <option value="right">Right Shift × 2</option>
             <option value="left">Left Shift × 2</option>
           </select>
+        </div>
+
+        <div class="list-row">
+          <div>
+            <div class="list-label">Live Screen Highlighter</div>
+            <div class="list-sub">Highlights spoken words on screen</div>
+          </div>
+          <label class="switch">
+            <input id="highlightOverlayChk" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="list-row">
+          <div>
+            <div class="list-label">Floating Mini-Pill</div>
+            <div class="list-sub">Pause, stop &amp; speed controls while reading</div>
+          </div>
+          <label class="switch">
+            <input id="floatingPillChk" type="checkbox" checked />
+            <span class="slider"></span>
+          </label>
         </div>
 
         <div class="list-row">

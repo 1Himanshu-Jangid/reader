@@ -15,8 +15,17 @@ const stopBtn = document.getElementById('stopBtn');
 const playbackRateEl = document.getElementById('playbackRate');
 const transcriptTextEl = document.getElementById('transcriptText');
 
-// Voice, Speed & Mouse controls
+// Voice, Language, Speed & Mouse controls
+const langPills = document.querySelectorAll('.lang-pill');
 const voiceCards = document.querySelectorAll('.voice-card');
+const femaleVoiceName = document.getElementById('femaleVoiceName');
+const femaleVoiceSub = document.getElementById('femaleVoiceSub');
+const maleVoiceName = document.getElementById('maleVoiceName');
+const maleVoiceSub = document.getElementById('maleVoiceSub');
+const podcastSubLabel = document.getElementById('podcastSubLabel');
+const podcastModeChk = document.getElementById('podcastModeChk');
+const highlightOverlayChk = document.getElementById('highlightOverlayChk');
+const floatingPillChk = document.getElementById('floatingPillChk');
 const previewVoiceBtn = document.getElementById('previewVoiceBtn');
 const speechSpeedSlider = document.getElementById('speechSpeedSlider');
 const speedValueLabel = document.getElementById('speedValueLabel');
@@ -218,13 +227,33 @@ function renderHistory() {
   }
 }
 
-// Voice & Mouse Controls Tab listeners
+// Voice, Language & Mouse Controls Tab listeners
+langPills.forEach((pill) => {
+  pill.addEventListener('click', () => {
+    const language = pill.dataset.lang;
+    langPills.forEach(p => p.classList.toggle('active', p === pill));
+    saveConfigPartial({ language });
+  });
+});
+
 voiceCards.forEach((card) => {
   card.addEventListener('click', () => {
-    const voice = card.dataset.voice;
+    const voiceGender = card.dataset.gender;
     voiceCards.forEach(c => c.classList.toggle('active', c === card));
-    saveConfigPartial({ voice });
+    saveConfigPartial({ voiceGender });
   });
+});
+
+podcastModeChk.addEventListener('change', () => {
+  saveConfigPartial({ podcastMode: podcastModeChk.checked });
+});
+
+highlightOverlayChk.addEventListener('change', () => {
+  saveConfigPartial({ highlightOverlay: highlightOverlayChk.checked });
+});
+
+floatingPillChk.addEventListener('change', () => {
+  saveConfigPartial({ floatingPill: floatingPillChk.checked });
 });
 
 previewVoiceBtn.addEventListener('click', async () => {
@@ -235,7 +264,8 @@ previewVoiceBtn.addEventListener('click', async () => {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        voice: state.config?.voice,
+        language: state.config?.language,
+        voiceGender: state.config?.voiceGender,
         speechSpeed: Number(speechSpeedSlider.value)
       })
     });
@@ -250,7 +280,7 @@ previewVoiceBtn.addEventListener('click', async () => {
     }
   } finally {
     previewVoiceBtn.disabled = false;
-    previewVoiceBtn.textContent = '▶ Test Voice';
+    previewVoiceBtn.textContent = 'Test Voice';
   }
 });
 
@@ -587,11 +617,34 @@ function applyConfig(cfg) {
     : 'Paste your Gemini API key...';
   modelSelect.value = cfg.model;
 
-  voiceCards.forEach(c => c.classList.toggle('active', c.dataset.voice === cfg.voice));
+  const lang = cfg.language || 'en-IN';
+  langPills.forEach(p => p.classList.toggle('active', p.dataset.lang === lang));
+
+  if (lang === 'hi-IN') {
+    femaleVoiceName.textContent = 'Swara';
+    femaleVoiceSub.textContent = 'Female · Hindi';
+    maleVoiceName.textContent = 'Madhur';
+    maleVoiceSub.textContent = 'Male · Hindi';
+    podcastSubLabel.textContent = 'Swara & Madhur discuss together';
+  } else {
+    const subTag = lang === 'hinglish' ? 'Hinglish' : 'Indian English';
+    femaleVoiceName.textContent = 'Neerja';
+    femaleVoiceSub.textContent = `Female · ${subTag}`;
+    maleVoiceName.textContent = 'Prabhat';
+    maleVoiceSub.textContent = `Male · ${subTag}`;
+    podcastSubLabel.textContent = 'Neerja & Prabhat discuss together';
+  }
+
+  const gender = cfg.voiceGender || 'female';
+  voiceCards.forEach(c => c.classList.toggle('active', c.dataset.gender === gender));
+
   const spd = Number(cfg.speechSpeed) || 1.05;
   speechSpeedSlider.value = String(spd);
   speedValueLabel.textContent = speedLabelText(spd);
 
+  podcastModeChk.checked = Boolean(cfg.podcastMode);
+  highlightOverlayChk.checked = cfg.highlightOverlay !== false;
+  floatingPillChk.checked = cfg.floatingPill !== false;
   styleSelect.value = cfg.style || 'simple';
   hotkeyModeSelect.value = cfg.hotkeyMode || 'any';
   hotkeyEnabledChk.checked = cfg.hotkeyEnabled !== false;

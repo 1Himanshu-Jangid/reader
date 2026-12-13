@@ -1,13 +1,22 @@
 const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const { EventEmitter } = require('events');
 const { spawn, execFile } = require('child_process');
 const express = require('express');
 const multer = require('multer');
 const { WebSocketServer } = require('ws');
 
-const { loadConfig, saveConfig, toPublicConfig, speedToRate } = require('./services/config');
-const { AUDIO_DIR, INDIAN_VOICES, synthesizeToFile, cleanTextForSpeech, splitForTts } = require('./services/tts');
+const { loadConfig, saveConfig, toPublicConfig, speedToRate, resolveVoice } = require('./services/config');
+const {
+  AUDIO_DIR,
+  INDIAN_VOICES,
+  synthesizeToFile,
+  synthesizePodcastToFile,
+  parsePodcastTurns,
+  cleanTextForSpeech,
+  splitForTts
+} = require('./services/tts');
 const { explainScreenImage, explainPdfChunk, askFollowUp, testApiKey } = require('./services/gemini');
 const { extractPdfPages } = require('./services/pdf');
 const { getContentLines, buildVerbatimTimeline, buildAnchoredTimeline, findNewLinesAfterScroll } = require('./services/mouseTimeline');
@@ -42,6 +51,8 @@ function writeLog(msg) {
   } catch (_) {}
 }
 
+const serverEvents = new EventEmitter();
+
 const app = express();
 app.use(express.json({ limit: '5mb' }));
 app.use('/audio', express.static(AUDIO_DIR));
@@ -63,6 +74,7 @@ let trayProc = null;
 let nativeAudioProc = null;
 let nativePlayToken = 0;
 let isNativePlaying = false;
+let isNativePaused = false;
 let screenTriggerToken = 0;
 let hotkeyStatus = 'stopped';
 let isCapturingScreen = false;
@@ -80,7 +92,13 @@ function broadcast(payload) {
 }
 
 function setStatus(phase, message) {
-  broadcast({ type: 'status', phase, message });
+  const payload = { type: 'status', phase, message, isPaused: isNativePaused };
+  broadcast(payload);
+  serverEvents.emit('status', payload);
+}
+
+function emitHighlight(rect) {
+  serverEvents.emit('highlight', rect);
 }
 
 function playBeep(freq = 784, durationMs = 75) {
@@ -99,6 +117,7 @@ function stopNativeAudio() {
   screenTriggerToken++;
   const wasActive = isNativePlaying || Boolean(nativeAudioProc) || isCapturingScreen;
   isNativePlaying = false;
+  isNativePaused = false;
   isCapturingScreen = false;
   if (nativeAudioProc) {
     try {
@@ -106,6 +125,7 @@ function stopNativeAudio() {
     } catch (_) {}
     nativeAudioProc = null;
   }
+  emitHighlight({ visible: false });
   broadcast({ type: 'force_stop' });
   if (wasActive) {
     setStatus('idle', 'Stopped');
@@ -114,20 +134,72 @@ function stopNativeAudio() {
   return wasActive;
 }
 
-function playSingleMp3Promise(mp3FileName, timelineEvents = [], moveStyle = 'smooth') {
+function pauseNativeAudio() {
+  if (!nativeAudioProc || isNativePaused) return false;
+  isNativePaused = true;
+  try {
+    nativeAudioProc.stdin.write('PAUSE\n');
+  } catch (_) {}
+  setStatus('paused', 'Paused');
+  return true;
+}
+
+function resumeNativeAudio() {
+  if (!nativeAudioProc || !isNativePaused) return false;
+  isNativePaused = false;
+  try {
+    nativeAudioProc.stdin.write('RESUME\n');
+  } catch (_) {}
+  setStatus('speaking', 'Speaking on PC...');
+  return true;
+}
+
+function setNativeSpeedRatio(ratio) {
+  if (!nativeAudioProc) return false;
+  try {
+    nativeAudioProc.stdin.write(`RATE:${Number(ratio) || 1}\n`);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function playSingleMp3Promise(mp3FileName, timelineEvents = [], { moveStyle = 'smooth', moveMouse = true, emitRect = true } = {}) {
   return new Promise((resolve) => {
     const fullPath = path.join(AUDIO_DIR, mp3FileName);
-    const args = ['-NoProfile', '-Sta', '-ExecutionPolicy', 'Bypass', '-File', PLAY_AUDIO_SCRIPT, '-AudioPath', fullPath];
+    const args = [
+      '-NoProfile', '-Sta', '-ExecutionPolicy', 'Bypass',
+      '-File', PLAY_AUDIO_SCRIPT,
+      '-AudioPath', fullPath,
+      '-MoveMouse', moveMouse ? '1' : '0',
+      '-EmitRect', emitRect ? '1' : '0'
+    ];
 
-    let timelinePath = '';
     if (Array.isArray(timelineEvents) && timelineEvents.length > 0) {
-      timelinePath = path.join(AUDIO_DIR, `${mp3FileName}.json`);
+      const timelinePath = path.join(AUDIO_DIR, `${mp3FileName}.json`);
       fs.writeFileSync(timelinePath, JSON.stringify(timelineEvents), 'utf8');
       args.push('-TimelinePath', timelinePath, '-MoveStyle', moveStyle === 'snap' ? 'snap' : 'smooth');
     }
 
     const proc = spawn('powershell.exe', args, { windowsHide: true });
     nativeAudioProc = proc;
+
+    let outBuf = '';
+    proc.stdout.on('data', (chunk) => {
+      outBuf += chunk.toString();
+      const lines = outBuf.split(/\r?\n/);
+      outBuf = lines.pop() || '';
+      for (const line of lines) {
+        const t = line.trim();
+        if (t.startsWith('RECT:')) {
+          const parts = t.slice(5).split(',').map(Number);
+          if (parts.length === 4 && parts.every(Number.isFinite)) {
+            emitHighlight({ visible: true, x: parts[0], y: parts[1], w: parts[2], h: parts[3] });
+          }
+        }
+      }
+    });
+
     proc.on('exit', () => {
       if (nativeAudioProc === proc) nativeAudioProc = null;
       resolve();
@@ -139,29 +211,46 @@ function playSingleMp3Promise(mp3FileName, timelineEvents = [], moveStyle = 'smo
   });
 }
 
-function expandBlocksForFastStart(blocks) {
+function expandBlocksForFastStart(blocks, { podcastMode = false, language = 'en-IN', defaultGender = 'female' } = {}) {
   const expanded = [];
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
-    const cleaned = cleanTextForSpeech(b.text);
-    if (!cleaned) continue;
-    const maxFirst = i === 0 ? 180 : 850;
-    const parts = splitForTts(cleaned, 850, maxFirst);
-    for (const part of parts) {
-      expanded.push({
-        startLine: b.startLine,
-        endLine: b.endLine,
-        text: part
-      });
+    if (podcastMode) {
+      const turns = parsePodcastTurns(b.text);
+      for (const turn of turns) {
+        const segs = splitForTts(turn.text, 750, expanded.length === 0 ? 180 : 750);
+        for (const s of segs) {
+          expanded.push({
+            startLine: b.startLine,
+            endLine: b.endLine,
+            text: s,
+            voice: resolveVoice({ language, voiceGender: turn.gender })
+          });
+        }
+      }
+    } else {
+      const cleaned = cleanTextForSpeech(b.text);
+      if (!cleaned) continue;
+      const maxFirst = expanded.length === 0 ? 180 : 850;
+      const parts = splitForTts(cleaned, 850, maxFirst);
+      const voice = resolveVoice({ language, voiceGender: defaultGender });
+      for (const part of parts) {
+        expanded.push({
+          startLine: b.startLine,
+          endLine: b.endLine,
+          text: part,
+          voice
+        });
+      }
     }
   }
   return expanded;
 }
 
-async function synthesizeBlockWithTimeline(block, { voice, rate, ocrData, mouseFollow, mouseGranularity, isVerbatim }) {
-  const wantTimings = Boolean(mouseFollow && ocrData);
+async function synthesizeBlockWithTimeline(block, { rate, ocrData, trackVisuals, mouseGranularity, isVerbatim }) {
+  const wantTimings = Boolean(trackVisuals && ocrData);
   const audio = await synthesizeToFile(block.text, {
-    voice,
+    voice: block.voice,
     rate,
     withTimings: wantTimings
   });
@@ -187,10 +276,13 @@ async function synthesizeBlockWithTimeline(block, { voice, rate, ocrData, mouseF
 }
 
 async function playBlocksStreamingNatively(blocks, {
-  voice,
-  rate,
+  language = 'en-IN',
+  voiceGender = 'female',
+  podcastMode = false,
+  rate = '+5%',
   ocrData = null,
   mouseFollow = true,
+  highlightOverlay = true,
   mouseGranularity = 'word',
   mouseStyle = 'smooth',
   isVerbatim = false
@@ -198,18 +290,24 @@ async function playBlocksStreamingNatively(blocks, {
   nativePlayToken++;
   const token = nativePlayToken;
   isNativePlaying = true;
+  isNativePaused = false;
 
-  const preparedBlocks = expandBlocksForFastStart(blocks);
+  const trackVisuals = Boolean(mouseFollow || highlightOverlay);
+  const preparedBlocks = expandBlocksForFastStart(blocks, {
+    podcastMode,
+    language,
+    defaultGender: voiceGender
+  });
+
   if (!preparedBlocks.length) {
     isNativePlaying = false;
     return { firstAudio: null, donePromise: Promise.resolve(false) };
   }
 
   const first = await synthesizeBlockWithTimeline(preparedBlocks[0], {
-    voice,
     rate,
     ocrData,
-    mouseFollow,
+    trackVisuals,
     mouseGranularity,
     isVerbatim
   });
@@ -219,30 +317,37 @@ async function playBlocksStreamingNatively(blocks, {
     return { firstAudio: first.audio, donePromise: Promise.resolve(false) };
   }
 
-  writeLog(`First speech chunk ready (${first.audio.fileName}, ${preparedBlocks.length} chunks, ${first.timeline.length} mouse points)`);
-  setStatus('speaking', 'Speaking on PC...');
+  writeLog(`First speech chunk ready (${first.audio.fileName}, ${preparedBlocks.length} chunks, ${first.timeline.length} points, podcast=${podcastMode})`);
+  setStatus('speaking', podcastMode ? 'Podcast playing...' : 'Speaking on PC...');
 
   const donePromise = (async () => {
     let completedNormally = false;
     try {
       const restPromises = preparedBlocks.slice(1).map(b =>
         synthesizeBlockWithTimeline(b, {
-          voice,
           rate,
           ocrData,
-          mouseFollow,
+          trackVisuals,
           mouseGranularity,
           isVerbatim
         }).catch(() => null)
       );
 
-      await playSingleMp3Promise(first.audio.fileName, first.timeline, mouseStyle);
+      await playSingleMp3Promise(first.audio.fileName, first.timeline, {
+        moveStyle: mouseStyle,
+        moveMouse: Boolean(mouseFollow),
+        emitRect: Boolean(highlightOverlay)
+      });
 
       for (const p of restPromises) {
         if (token !== nativePlayToken) break;
         const nextItem = await p;
         if (!nextItem || token !== nativePlayToken) break;
-        await playSingleMp3Promise(nextItem.audio.fileName, nextItem.timeline, mouseStyle);
+        await playSingleMp3Promise(nextItem.audio.fileName, nextItem.timeline, {
+          moveStyle: mouseStyle,
+          moveMouse: Boolean(mouseFollow),
+          emitRect: Boolean(highlightOverlay)
+        });
       }
 
       if (token === nativePlayToken) {
@@ -251,8 +356,10 @@ async function playBlocksStreamingNatively(blocks, {
     } catch (err) {
       writeLog('Native playback queue error: ' + err.message);
     } finally {
+      emitHighlight({ visible: false });
       if (token === nativePlayToken) {
         isNativePlaying = false;
+        isNativePaused = false;
         setStatus('idle', 'Ready');
       }
     }
@@ -373,9 +480,7 @@ function extractScreenOcr(imagePath) {
       ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', OCR_SCRIPT, '-ImagePath', imagePath],
       { windowsHide: true, timeout: 8000, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout) => {
-        if (err || !stdout) {
-          return resolve(null);
-        }
+        if (err || !stdout) return resolve(null);
         try {
           resolve(JSON.parse(stdout.trim()));
         } catch (_) {
@@ -405,9 +510,10 @@ function getMedianScrollPoint(lines, ocrData) {
     };
   }
   const mid = lines[Math.floor(lines.length / 2)];
-  const x = Math.round((mid.startX + mid.endX) / 2);
-  const y = Math.round(mid.y);
-  return { x, y };
+  return {
+    x: Math.round((mid.startX + mid.endX) / 2),
+    y: Math.round(mid.y)
+  };
 }
 
 async function handleScreenTrigger(customCommand = '', { playNatively = false } = {}) {
@@ -443,7 +549,7 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
       let allContentLines = [];
       let linesToRead = [];
 
-      if (cfg.mouseFollow || cfg.style === 'verbatim' || cfg.autoScrollScreen) {
+      if (cfg.mouseFollow || cfg.highlightOverlay || cfg.style === 'verbatim' || cfg.autoScrollScreen) {
         ocrData = await extractScreenOcr(SCREEN_PATH);
         if (myToken !== screenTriggerToken) break;
         allContentLines = getContentLines(ocrData);
@@ -465,7 +571,7 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
 
       let fullText = '';
       let blocks = [];
-      const isVerbatim = cfg.style === 'verbatim';
+      const isVerbatim = cfg.style === 'verbatim' && !cfg.podcastMode;
 
       if (isVerbatim && linesToRead.length > 0) {
         fullText = linesToRead.map(l => l.text).join(' ');
@@ -478,12 +584,14 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
         if (!cfg.apiKey) {
           throw new Error('Please add your Gemini API key in Settings first.');
         }
-        setStatus('thinking', screenIdx === 0 ? 'Reading screen...' : 'Reading newly scrolled lines...');
+        setStatus('thinking', screenIdx === 0 ? 'Understanding screen...' : 'Reading newly scrolled lines...');
         const result = await explainScreenImage({
           apiKey: cfg.apiKey,
           model: cfg.model,
           imageBase64: base64,
           style: cfg.style,
+          language: cfg.language,
+          podcastMode: Boolean(cfg.podcastMode),
           customCommand,
           ocrLines: linesToRead,
           isContinuation: screenIdx > 0,
@@ -501,10 +609,13 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
       let donePromise = Promise.resolve(false);
       if (playNatively) {
         const playback = await playBlocksStreamingNatively(blocks, {
-          voice: cfg.voice,
+          language: cfg.language,
+          voiceGender: cfg.voiceGender,
+          podcastMode: Boolean(cfg.podcastMode),
           rate: cfg.speechRate,
           ocrData,
           mouseFollow: Boolean(cfg.mouseFollow),
+          highlightOverlay: Boolean(cfg.highlightOverlay),
           mouseGranularity: cfg.mouseGranularity || 'word',
           mouseStyle: cfg.mouseStyle || 'smooth',
           isVerbatim
@@ -513,10 +624,9 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
         audioUrl = playback?.firstAudio?.url || '';
         donePromise = playback?.donePromise || Promise.resolve(false);
       } else {
-        const audio = await synthesizeToFile(fullText, {
-          voice: cfg.voice,
-          rate: cfg.speechRate
-        });
+        const audio = cfg.podcastMode
+          ? await synthesizePodcastToFile(fullText, { language: cfg.language, rate: cfg.speechRate })
+          : await synthesizeToFile(fullText, { voice: cfg.voice, rate: cfg.speechRate });
         audioUrl = audio.url;
       }
 
@@ -548,7 +658,6 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
         break;
       }
 
-      // Check latest config in case user toggled autoScrollScreen off mid-read
       const latestCfg = loadConfig();
       if (!latestCfg.autoScrollScreen) break;
 
@@ -611,6 +720,9 @@ async function runPdfJobWorker(job) {
     try {
       const cfg = loadConfig();
       const startedAt = Date.now();
+      const usePodcast = job.podcastMode !== undefined ? job.podcastMode : Boolean(cfg.podcastMode);
+      const useLang = job.language || cfg.language;
+
       const { spokenText, rollingSummary: nextSummary } = await explainPdfChunk({
         apiKey: cfg.apiKey,
         model: cfg.model,
@@ -618,16 +730,17 @@ async function runPdfJobWorker(job) {
         totalPages: job.totalPages,
         previousSummary: rollingSummary,
         style: job.style || cfg.style,
+        language: useLang,
+        podcastMode: usePodcast,
         customCommand: job.customCommand
       });
 
       if (job.cancelled) return;
       rollingSummary = nextSummary;
 
-      const audio = await synthesizeToFile(spokenText, {
-        voice: cfg.voice,
-        rate: cfg.speechRate
-      });
+      const audio = usePodcast
+        ? await synthesizePodcastToFile(spokenText, { language: useLang, rate: cfg.speechRate })
+        : await synthesizeToFile(spokenText, { voice: cfg.voice, rate: cfg.speechRate });
 
       if (job.cancelled) return;
 
@@ -646,9 +759,9 @@ async function runPdfJobWorker(job) {
         startPage: chunk.startPage,
         endPage: chunk.endPage,
         totalPages: job.totalPages,
-        title: `${job.fileName} • ${pageLabel} of ${job.totalPages}`,
+        title: `${job.fileName} • ${pageLabel} of ${job.totalPages}${usePodcast ? ' (Podcast)' : ''}`,
         subtitle: `Prepared in ${(elapsedMs / 1000).toFixed(1)}s`,
-        text: spokenText,
+        text: audio.cleanedText || spokenText,
         audioUrl: audio.url
       };
 
@@ -691,8 +804,10 @@ app.post('/api/config', (req, res) => {
     stopHotkeyListener();
     if (next.hotkeyEnabled) startHotkeyListener();
   }
+  const pub = toPublicConfig(next);
+  serverEvents.emit('config', pub);
   res.json({
-    config: toPublicConfig(next),
+    config: pub,
     hotkeyStatus
   });
 });
@@ -712,11 +827,27 @@ app.post('/api/config/test', async (req, res) => {
 app.post('/api/voice/preview', async (req, res) => {
   try {
     const cfg = loadConfig();
-    const voice = req.body?.voice || cfg.voice;
+    const language = req.body?.language || cfg.language;
+    const voiceGender = req.body?.voiceGender || cfg.voiceGender;
+    const voice = req.body?.voice || resolveVoice({ language, voiceGender });
     const speed = req.body?.speechSpeed !== undefined ? req.body.speechSpeed : cfg.speechSpeed;
     const rate = speedToRate(speed);
-    const label = INDIAN_VOICES.find(v => v.id === voice)?.gender === 'Male' ? 'Prabhat' : 'Neerja';
-    const sample = `Namaste! I am ${label}. I will read your screen and PDFs in simple words at this speed.`;
+
+    let sample;
+    if (language === 'hi-IN') {
+      sample = voiceGender === 'male'
+        ? 'नमस्ते! मैं मधुर हूँ। मैं आपकी स्क्रीन और पीडीएफ को आसान हिंदी में पढ़कर सुनाऊँगा।'
+        : 'नमस्ते! मैं स्वरा हूँ। मैं आपकी स्क्रीन और पीडीएफ को आसान हिंदी में पढ़कर सुनाऊँगी।';
+    } else if (language === 'hinglish') {
+      sample = voiceGender === 'male'
+        ? 'Namaste! Main Prabhat hoon. Chaliye aapki screen aur PDFs ko bilkul simple words mein samajhte hain.'
+        : 'Namaste! Main Neerja hoon. Chaliye aapki screen aur PDFs ko bilkul simple words mein samajhte hain.';
+    } else {
+      sample = voiceGender === 'male'
+        ? 'Namaste! I am Prabhat. I will explain your screen and PDFs clearly in simple words.'
+        : 'Namaste! I am Neerja. I will explain your screen and PDFs clearly in simple words.';
+    }
+
     const audio = await synthesizeToFile(sample, { voice, rate });
     res.json({ ok: true, audioUrl: audio.url });
   } catch (err) {
@@ -752,6 +883,19 @@ app.post('/api/audio/stop', (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/api/audio/pause', (req, res) => {
+  res.json({ ok: pauseNativeAudio(), isPaused: isNativePaused });
+});
+
+app.post('/api/audio/resume', (req, res) => {
+  res.json({ ok: resumeNativeAudio(), isPaused: isNativePaused });
+});
+
+app.post('/api/audio/rate', (req, res) => {
+  const rate = Number(req.body?.rate) || 1;
+  res.json({ ok: setNativeSpeedRatio(rate) });
+});
+
 app.post('/api/screen/command', (req, res) => {
   lastScreenCommand = String(req.body?.command || '');
   res.json({ ok: true, command: lastScreenCommand });
@@ -775,8 +919,7 @@ app.post('/api/screen/read', async (req, res) => {
 app.post('/api/shutdown', (req, res) => {
   res.json({ ok: true });
   setTimeout(() => {
-    stopNativeAudio();
-    stopHotkeyListener();
+    shutdown();
     process.exit(0);
   }, 150);
 });
@@ -824,6 +967,8 @@ app.post('/api/pdf/start', (req, res) => {
   const startPage = Number(req.body?.startPage) || 1;
   const pagesPerChunk = Number(req.body?.pagesPerChunk) || cfg.pagesPerChunk || 2;
   const style = req.body?.style || cfg.style;
+  const language = req.body?.language || cfg.language;
+  const podcastMode = req.body?.podcastMode !== undefined ? Boolean(req.body.podcastMode) : Boolean(cfg.podcastMode);
   const customCommand = String(req.body?.customCommand || '');
 
   const chunks = buildPdfChunks(currentPdf.pages, startPage, pagesPerChunk);
@@ -835,6 +980,8 @@ app.post('/api/pdf/start', (req, res) => {
     nextToPrepare: 0,
     activeListenIndex: 0,
     style,
+    language,
+    podcastMode,
     customCommand,
     cancelled: false
   };
@@ -885,10 +1032,11 @@ app.post('/api/ask', async (req, res) => {
       model: cfg.model,
       contextText,
       question,
-      style: cfg.style
+      style: cfg.style,
+      language: cfg.language
     });
 
-    setStatus('synthesizing', 'Generating Indian English voice...');
+    setStatus('synthesizing', 'Generating voice...');
     const audio = await synthesizeToFile(answer, {
       voice: cfg.voice,
       rate: cfg.speechRate
@@ -980,6 +1128,10 @@ process.on('SIGTERM', () => {
 
 module.exports = {
   readyPromise,
+  serverEvents,
   stopNativeAudio,
+  pauseNativeAudio,
+  resumeNativeAudio,
+  setNativeSpeedRatio,
   shutdown
 };
