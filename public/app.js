@@ -669,6 +669,8 @@ function connectWs() {
       setStatusBadge(msg.phase, msg.message);
     } else if (msg.type === 'play_item') {
       playStandaloneItem(msg.item, { playedNatively: Boolean(msg.playedNatively) });
+    } else if (msg.type === 'config_updated') {
+      if (msg.config) applyConfig(msg.config);
     } else if (msg.type === 'force_stop') {
       audioEl.pause();
       audioEl.currentTime = 0;

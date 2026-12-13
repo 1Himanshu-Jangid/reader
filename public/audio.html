@@ -7,7 +7,7 @@ const API = 'http://127.0.0.1:4789';
 let activeToken = 0;
 let queue = [];
 let currentIndex = -1;
-let totalExpected = 0;
+let totalExpected = null;
 let currentAudio = null;
 let preloadedAudio = null;
 let preloadedIndex = -1;
@@ -43,6 +43,7 @@ function stopAll() {
   queue = [];
   currentIndex = -1;
   preloadedIndex = -1;
+  totalExpected = null;
   timelineIdx = 0;
   window.sunooOverlay.emitHighlight({ visible: false });
 }
@@ -88,12 +89,12 @@ function tickSync() {
 
 function advanceFrom(idx, token) {
   let nextIdx = idx;
-  while (nextIdx < totalExpected && queue[nextIdx] === null) {
+  while ((totalExpected === null || nextIdx < totalExpected) && queue[nextIdx] === null) {
     nextIdx++;
   }
   if (queue[nextIdx]) {
     playIndex(nextIdx, token);
-  } else if (nextIdx >= totalExpected) {
+  } else if (totalExpected !== null && nextIdx >= totalExpected) {
     window.sunooOverlay.emitHighlight({ visible: false });
     window.sunooOverlay.emitEnded({ token, completed: true });
   }
@@ -139,7 +140,9 @@ function playIndex(idx, token) {
     if (token !== activeToken) return;
     rafId = requestAnimationFrame(tickSync);
     if (queue[idx + 1]) preloadNext(idx + 1);
-  }).catch(() => {});
+  }).catch(() => {
+    if (token === activeToken) advanceFrom(idx + 1, token);
+  });
 }
 
 window.sunooOverlay.onAudioCmd((msg) => {
@@ -147,7 +150,7 @@ window.sunooOverlay.onAudioCmd((msg) => {
   if (msg.cmd === 'start') {
     stopAll();
     activeToken = msg.token;
-    totalExpected = msg.totalExpected || 1;
+    totalExpected = msg.totalExpected ?? null;
     moveMouse = Boolean(msg.moveMouse);
     showHighlight = Boolean(msg.showHighlight);
     playbackRate = Number(msg.speedRatio) || 1.0;
@@ -161,6 +164,12 @@ window.sunooOverlay.onAudioCmd((msg) => {
     }
     if (currentAudio && currentAudio.ended && currentIndex === msg.index - 1) {
       advanceFrom(msg.index, activeToken);
+    }
+  } else if (msg.cmd === 'seal') {
+    if (msg.token !== activeToken) return;
+    totalExpected = msg.totalExpected;
+    if (currentAudio && currentAudio.ended) {
+      advanceFrom(currentIndex + 1, activeToken);
     }
   } else if (msg.cmd === 'pause') {
     if (currentAudio && !currentAudio.paused) {

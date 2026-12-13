@@ -145,19 +145,18 @@ function createPillWindow() {
   if (pillWindow && !pillWindow.isDestroyed()) return;
   const disp = screen.getPrimaryDisplay();
   const wa = disp.workArea;
-  const width = 310;
-  const height = 50;
+  const width = 350;
+  const height = 48;
 
   pillWindow = new BrowserWindow({
-    x: wa.x + wa.width - width - 18,
-    y: wa.y + wa.height - height - 16,
+    x: wa.x + wa.width - width - 16,
+    y: wa.y + wa.height - height - 14,
     width,
     height,
     transparent: true,
     frame: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    focusable: false,
     resizable: false,
     hasShadow: false,
     show: false,
@@ -168,8 +167,17 @@ function createPillWindow() {
     }
   });
 
-  pillWindow.setAlwaysOnTop(true, 'floating');
+  pillWindow.setAlwaysOnTop(true, 'screen-saver');
   pillWindow.loadURL(`${APP_URL}/pill.html`);
+  pillWindow.webContents.once('did-finish-load', () => {
+    const cfg = loadConfig();
+    pillWindow.webContents.send('pill-status', {
+      phase: 'idle',
+      message: 'Ready',
+      shortMessage: 'Ready',
+      speedRatio: cfg.speechSpeed || 1.05
+    });
+  });
 }
 
 function sendHighlightRect(rect) {
@@ -305,6 +313,14 @@ ipcMain.on('audio-ended', (_e, payload) => {
   if (serverModule?.notifyAudioQueueEnded && payload?.token) {
     serverModule.notifyAudioQueueEnded(payload.token);
   }
+});
+
+ipcMain.on('pill-action', (_e, { action, payload } = {}) => {
+  if (!serverModule) return;
+  if (action === 'pause') serverModule.pauseNativeAudio?.();
+  else if (action === 'resume') serverModule.resumeNativeAudio?.();
+  else if (action === 'stop') serverModule.stopNativeAudio?.();
+  else if (action === 'rate') serverModule.setNativeSpeedRatio?.(payload?.rate, true);
 });
 
 app.on('second-instance', () => {

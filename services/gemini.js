@@ -18,10 +18,11 @@ const LANGUAGE_PROMPTS = {
 };
 
 const SPOKEN_RULES = [
-  'Write ONLY plain spoken sentences suitable for text-to-speech.',
+  'Write ONLY warm, natural spoken sentences suitable for listening aloud—like a helpful friend or tutor talking clearly.',
+  'Vary your phrasing naturally; avoid repeating stiff transitions like "First," or "Next," on every sentence.',
   'Do NOT use markdown formatting, asterisks, hashtags, bullet symbols, or numbered lists like "1.".',
-  'Use smooth spoken transitions like "First,", "Next,", "Another important point is," and "Finally,".',
-  'Cover EVERY single fact, concept, rule, definition, number, and detail—do NOT skip or overly summarize away content.'
+  'Keep sentences crisp and well-punctuated with commas and periods so speech flows smoothly.',
+  'Cover EVERY single fact, concept, rule, definition, number, and detail—do NOT skip important content.'
 ].join(' ');
 
 function getStylePrompt(style, language = 'en-IN') {
@@ -127,6 +128,45 @@ async function explainScreenImage({
   apiKey,
   model,
   imageBase64,
+  imageMimeType = 'image/png',
+  style,
+  language = 'en-IN',
+  podcastMode = false,
+  customCommand,
+  ocrLines = [],
+  isContinuation = false,
+  previousContext = ''
+}) {
+  const { systemInstruction, userPrompt } = buildScreenPrompt({
+    style,
+    language,
+    podcastMode,
+    customCommand,
+    ocrLines,
+    isContinuation,
+    previousContext
+  });
+
+  const raw = await callGemini({
+    apiKey,
+    model,
+    systemInstruction,
+    parts: [
+      { text: userPrompt },
+      { inlineData: { mimeType: imageMimeType, data: imageBase64 } }
+    ],
+    maxOutputTokens: 2400
+  });
+
+  const firstLine = ocrLines.length ? ocrLines[0].lineNumber : 1;
+  const lastLine = ocrLines.length ? ocrLines[ocrLines.length - 1].lineNumber : 999;
+  const blocks = parseAnchoredBlocks(raw, firstLine, lastLine);
+  const fullText = blocks.map(b => b.text).join('\n').trim();
+
+  return { fullText, blocks };
+}
+
+function buildScreenPrompt({
   style,
   language = 'en-IN',
   podcastMode = false,
@@ -157,23 +197,158 @@ async function explainScreenImage({
       ? `Follow the user's command: "${customCommand.trim()}". Read and explain ONLY the main document, article, or content shown here in simple words. Ignore any app menus, browser chrome, sidebars, icons, or window borders.`
       : 'Read and explain ONLY the main document, article, PDF page, or core content visible here in simple, easy-to-understand words while covering every point completely. Strictly ignore any UI navigation, sidebars, menus, tabs, buttons, or window borders.');
 
-  const raw = await callGemini({
-    apiKey,
-    model,
-    systemInstruction,
-    parts: [
-      { text: basePrompt + linesPreview },
-      { inlineData: { mimeType: 'image/png', data: imageBase64 } }
-    ],
-    maxOutputTokens: 2400
+  return { systemInstruction, userPrompt: basePrompt + linesPreview };
+}
+
+async function streamScreenImage({
+  apiKey,
+  model,
+  imageBase64,
+  imageMimeType = 'image/jpeg',
+  style,
+  language = 'en-IN',
+  podcastMode = false,
+  customCommand,
+  ocrLines = [],
+  isContinuation = false,
+  previousContext = '',
+  signal,
+  onBlock
+}) {
+  if (!apiKey) {
+    throw new Error('Gemini API key is missing. Add your API key in Settings.');
+  }
+  const safeModel = (model || 'gemini-3.5-flash-lite').trim();
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:streamGenerateContent?alt=sse`;
+  const { systemInstruction, userPrompt } = buildScreenPrompt({
+    style,
+    language,
+    podcastMode,
+    customCommand,
+    ocrLines,
+    isContinuation,
+    previousContext
   });
 
-  const firstLine = hasLines ? ocrLines[0].lineNumber : 1;
-  const lastLine = hasLines ? ocrLines[ocrLines.length - 1].lineNumber : 999;
-  const blocks = parseAnchoredBlocks(raw, firstLine, lastLine);
-  const fullText = blocks.map(b => b.text).join('\n').trim();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
 
-  return { fullText, blocks };
+  const firstLine = ocrLines.length ? ocrLines[0].lineNumber : 1;
+  const lastLine = ocrLines.length ? ocrLines[ocrLines.length - 1].lineNumber : 999;
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-goog-api-key': apiKey.trim()
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
+        contents: [{
+          role: 'user',
+          parts: [
+            { text: userPrompt },
+            { inlineData: { mimeType: imageMimeType, data: imageBase64 } }
+          ]
+        }],
+        generationConfig: { temperature: 0.4, maxOutputTokens: 2400 }
+      })
+    });
+
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData?.error?.message || `Gemini stream HTTP ${res.status}`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let sseBuf = '';
+    let fullRaw = '';
+    let emittedIdx = 0;
+    const tagRegex = /\[LINES:\s*(\d+)(?:\s*-\s*(\d+))?\s*\]/gi;
+    const emittedBlocks = [];
+
+    const flushReadyBlocks = (isFinal) => {
+      const matches = [...fullRaw.matchAll(tagRegex)];
+      if (!matches.length) {
+        if (!isFinal) {
+          // If no [LINES] tag yet, check if we have a complete first sentence to start speaking fast
+          const sentenceEnd = fullRaw.search(/[.?!।]\s/);
+          if (emittedBlocks.length === 0 && sentenceEnd >= 40 && emittedIdx === 0) {
+            const text = fullRaw.slice(0, sentenceEnd + 1).trim();
+            emittedIdx = sentenceEnd + 1;
+            const b = { startLine: firstLine, endLine: Math.min(lastLine, firstLine + 2), text };
+            emittedBlocks.push(b);
+            if (onBlock) onBlock(b);
+          }
+          return;
+        }
+        const rem = fullRaw.slice(emittedIdx).replace(tagRegex, '').trim();
+        if (rem) {
+          const b = { startLine: firstLine, endLine: lastLine, text: rem };
+          emittedBlocks.push(b);
+          if (onBlock) onBlock(b);
+        }
+        return;
+      }
+
+      // Emit any complete block before the latest [LINES:] tag
+      while (emittedBlocks.length < matches.length - (isFinal ? 0 : 1)) {
+        const idx = emittedBlocks.length;
+        const m = matches[idx];
+        const startLine = Number(m[1]) || firstLine;
+        const endLine = Math.max(startLine, Number(m[2] || m[1]) || startLine);
+        const textStart = m.index + m[0].length;
+        const textEnd = idx + 1 < matches.length ? matches[idx + 1].index : fullRaw.length;
+        const text = fullRaw.slice(textStart, textEnd).trim();
+        if (text) {
+          const b = { startLine, endLine, text };
+          emittedBlocks.push(b);
+          if (onBlock) onBlock(b);
+        } else {
+          emittedBlocks.push({ startLine, endLine, text: '' });
+        }
+        emittedIdx = textEnd;
+      }
+    };
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      sseBuf += decoder.decode(value, { stream: true });
+      const lines = sseBuf.split(/\r?\n/);
+      sseBuf = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith('data:')) continue;
+        const jsonStr = trimmed.slice(5).trim();
+        if (!jsonStr || jsonStr === '[DONE]') continue;
+        try {
+          const parsed = JSON.parse(jsonStr);
+          const delta = (parsed?.candidates?.[0]?.content?.parts || [])
+            .map(p => p.text || '')
+            .join('');
+          if (delta) {
+            fullRaw += delta;
+            flushReadyBlocks(false);
+          }
+        } catch (_) {}
+      }
+    }
+
+    flushReadyBlocks(true);
+    const validBlocks = emittedBlocks.filter(b => b.text && b.text.length > 0);
+    const fullText = validBlocks.map(b => b.text).join('\n').trim();
+    return { fullText, blocks: validBlocks };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function explainPdfChunk({
@@ -270,6 +445,7 @@ async function testApiKey(apiKey, model) {
 
 module.exports = {
   explainScreenImage,
+  streamScreenImage,
   explainPdfChunk,
   askFollowUp,
   testApiKey

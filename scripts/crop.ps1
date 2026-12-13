@@ -18,13 +18,31 @@ if ($cw -lt 40 -or $ch -lt 40) {
     $cx = 0; $cy = 0; $cw = $src.Width; $ch = $src.Height
 }
 
+$outW = $cw
+$outH = $ch
+if ($outW -gt 1280) {
+    $scale = 1280.0 / $outW
+    $outW = 1280
+    $outH = [int][Math]::Round($ch * $scale)
+}
+
 $rect = New-Object System.Drawing.Rectangle($cx, $cy, $cw, $ch)
-$bmp = New-Object System.Drawing.Bitmap($cw, $ch)
+$dstRect = New-Object System.Drawing.Rectangle(0, 0, $outW, $outH)
+$bmp = New-Object System.Drawing.Bitmap($outW, $outH)
 $g = [System.Drawing.Graphics]::FromImage($bmp)
-$g.DrawImage($src, (New-Object System.Drawing.Rectangle(0, 0, $cw, $ch)), $rect, [System.Drawing.GraphicsUnit]::Pixel)
-$bmp.Save($OutPath, [System.Drawing.Imaging.ImageFormat]::Png)
+$g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+$g.DrawImage($src, $dstRect, $rect, [System.Drawing.GraphicsUnit]::Pixel)
+
+if ($OutPath.ToLower().EndsWith(".jpg") -or $OutPath.ToLower().EndsWith(".jpeg")) {
+    $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' } | Select-Object -First 1
+    $enc = New-Object System.Drawing.Imaging.EncoderParameters(1)
+    $enc.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter([System.Drawing.Imaging.Encoder]::Quality, [long]78)
+    $bmp.Save($OutPath, $codec, $enc)
+} else {
+    $bmp.Save($OutPath, [System.Drawing.Imaging.ImageFormat]::Png)
+}
 
 $g.Dispose()
 $bmp.Dispose()
 $src.Dispose()
-Write-Output "${cw}x${ch}"
+Write-Output "${outW}x${outH}"
