@@ -286,7 +286,7 @@ function buildAnchoredTimeline({ spokenText = '', wordTimings, startLine, endLin
 
     const activeLines = targetLines.slice(lineCursor, spanEnd + 1);
     const linesToVisit = activeLines.length ? activeLines : [targetLines[bestIdx]];
-    lineCursor = Math.min(targetLines.length - 1, spanEnd);
+    lineCursor = Math.min(targetLines.length - 1, spanEnd + 1);
 
     const tStart = sent.timings[0].tMs;
     const lastT = sent.timings[sent.timings.length - 1];
