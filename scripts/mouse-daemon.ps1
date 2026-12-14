@@ -55,13 +55,14 @@ public class MouseDaemon {
             if (dist < 6) {
                 SetCursorPos(tx, ty);
             } else {
-                int steps = dist > 260 ? 5 : 3;
+                int steps = dist > 260 ? 7 : 5;
                 for (int s = 1; s <= steps; s++) {
                     double t = s / (double)steps;
-                    int cx = (int)Math.Round(sx + (tx - sx) * t);
-                    int cy = (int)Math.Round(sy + (ty - sy) * t);
+                    double ease = 1.0 - Math.Pow(1.0 - t, 3.0);
+                    int cx = (int)Math.Round(sx + (tx - sx) * ease);
+                    int cy = (int)Math.Round(sy + (ty - sy) * ease);
                     SetCursorPos(cx, cy);
-                    if (s < steps) Thread.Sleep(7);
+                    if (s < steps) Thread.Sleep(6);
                 }
             }
             lastX = tx;

@@ -19,7 +19,7 @@ const {
 } = require('./services/tts');
 const { explainScreenImage, streamScreenImage, explainPdfChunk, askFollowUp, testApiKey } = require('./services/gemini');
 const { extractPdfPages } = require('./services/pdf');
-const { getContentLines, getMainCropRect, buildVerbatimTimeline, buildAnchoredTimeline, analyzeScreenChange } = require('./services/mouseTimeline');
+const { isIgnoredWindowTitle, getContentLines, getMainCropRect, buildVerbatimTimeline, buildAnchoredTimeline, analyzeScreenChange } = require('./services/mouseTimeline');
 
 const PORT = process.env.PORT || 4789;
 const HOST = '127.0.0.1';
@@ -82,6 +82,12 @@ let userScrolledDuringClip = false;
 let currentSpeedRatio = loadConfig().speechSpeed || 1.05;
 let screenTriggerToken = 0;
 let activeStreamAbort = null;
+let electronHooks = null;
+let lastHotkeyFg = null;
+
+function setElectronHooks(hooks) {
+  electronHooks = hooks;
+}
 let hotkeyStatus = 'stopped';
 let isCapturingScreen = false;
 let lastScreenCommand = '';
@@ -491,6 +497,12 @@ function startHotkeyListener() {
         broadcast({ type: 'hotkey_status', status: hotkeyStatus });
       } else if (msg === 'SINGLE_SHIFT') {
         writeLog('Single shift tap detected');
+      } else if (msg.startsWith('FG:')) {
+        try {
+          lastHotkeyFg = JSON.parse(msg.slice(3));
+        } catch (_) {
+          lastHotkeyFg = null;
+        }
       } else if (msg === 'USER_SCROLLED') {
         if (isNativePlaying) {
           userScrolledDuringClip = true;
@@ -547,7 +559,32 @@ function stopHotkeyListener() {
   broadcast({ type: 'hotkey_status', status: hotkeyStatus });
 }
 
-function captureScreenPng() {
+async function captureScreenPng(reuseKnownFg = null) {
+  if (electronHooks?.captureScreen) {
+    try {
+      const fast = await electronHooks.captureScreen(SCREEN_PATH);
+      if (fast) {
+        const fgWin = lastHotkeyFg || reuseKnownFg || {
+          width: fast.width,
+          height: fast.height,
+          fgX: 0,
+          fgY: 0,
+          fgW: fast.width,
+          fgH: fast.height,
+          fgHwnd: 0,
+          fgTitle: ''
+        };
+        lastHotkeyFg = null;
+        return {
+          base64: fast.base64,
+          resolution: `${fast.width}x${fast.height}`,
+          fgWin
+        };
+      }
+    } catch (_) {}
+  }
+
+  lastHotkeyFg = null;
   return new Promise((resolve, reject) => {
     execFile(
       'powershell.exe',
@@ -576,6 +613,12 @@ function captureScreenPng() {
 }
 
 function cropScreenPng(rect) {
+  if (electronHooks?.cropJpegBase64 && rect && rect.w >= 60 && rect.h >= 60) {
+    try {
+      const fastJpg = electronHooks.cropJpegBase64(rect);
+      if (fastJpg) return Promise.resolve(fastJpg);
+    } catch (_) {}
+  }
   return new Promise((resolve) => {
     if (!rect || rect.w < 60 || rect.h < 60) {
       return resolve(null);
@@ -696,10 +739,10 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
       } else {
         setStatus('capturing', screenIdx === 0 ? 'Capturing screen...' : 'Reading next lines...', screenIdx === 0 ? 'Capturing...' : 'Next page...');
         writeLog(screenIdx === 0 ? 'Capturing screen...' : `Capturing scrolled screen #${screenIdx + 1}...`);
-        cap = await captureScreenPng();
+        cap = await captureScreenPng(origFgWin);
         if (myToken !== screenTriggerToken) break;
 
-        if (screenIdx === 0 && cap.fgWin && !/^sunoo$/i.test(String(cap.fgWin.fgTitle || '').trim())) {
+        if (screenIdx === 0 && cap.fgWin && !isIgnoredWindowTitle(cap.fgWin.fgTitle)) {
           origFgWin = cap.fgWin;
         }
 
@@ -942,7 +985,7 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
 
       // Check current screen BEFORE auto-scrolling so manual user scrolling is respected
       setStatus('capturing', 'Checking next lines...', 'Next page...');
-      const checkCap = await captureScreenPng();
+      const checkCap = await captureScreenPng(origFgWin);
       if (myToken !== screenTriggerToken) break;
       const checkOcr = await extractScreenOcr(SCREEN_PATH);
       if (myToken !== screenTriggerToken) break;
@@ -1440,6 +1483,7 @@ process.on('SIGTERM', () => {
 module.exports = {
   readyPromise,
   serverEvents,
+  setElectronHooks,
   stopNativeAudio,
   pauseNativeAudio,
   resumeNativeAudio,

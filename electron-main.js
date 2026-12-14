@@ -1,6 +1,7 @@
+const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { app, BrowserWindow, Tray, Menu, shell, nativeImage, screen, ipcMain } = require('electron');
+const { app, BrowserWindow, Tray, Menu, shell, nativeImage, screen, ipcMain, desktopCapturer } = require('electron');
 const { loadConfig } = require('./services/config');
 
 const gotLock = app.requestSingleInstanceLock();
@@ -110,6 +111,43 @@ function createWindow() {
   });
 }
 
+let lastCapturedImage = null;
+
+async function fastCaptureToFile(outPngPath) {
+  const disp = screen.getPrimaryDisplay();
+  const sf = disp.scaleFactor || 1;
+  const physW = Math.round(disp.size.width * sf);
+  const physH = Math.round(disp.size.height * sf);
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'],
+    thumbnailSize: { width: physW, height: physH }
+  });
+  const src = sources[0];
+  if (!src || src.thumbnail.isEmpty()) return null;
+  lastCapturedImage = src.thumbnail;
+  const pngBuf = src.thumbnail.toPNG();
+  fs.writeFileSync(outPngPath, pngBuf);
+  const sz = src.thumbnail.getSize();
+  return {
+    base64: pngBuf.toString('base64'),
+    width: sz.width,
+    height: sz.height
+  };
+}
+
+function fastCropToJpegBase64(rect) {
+  if (!lastCapturedImage || lastCapturedImage.isEmpty()) return null;
+  const sz = lastCapturedImage.getSize();
+  const cx = Math.max(0, Math.min(rect.x || 0, sz.width - 1));
+  const cy = Math.max(0, Math.min(rect.y || 0, sz.height - 1));
+  const cw = rect.w > 40 ? Math.min(rect.w, sz.width - cx) : sz.width - cx;
+  const ch = rect.h > 40 ? Math.min(rect.h, sz.height - cy) : sz.height - cy;
+  let cropped = lastCapturedImage.crop({ x: cx, y: cy, width: cw, height: ch });
+  if (cw > 1280) {
+    cropped = cropped.resize({ width: 1280, quality: 'good' });
+  }
+  return cropped.toJPEG(78).toString('base64');
+}
 function createPillWindow() {
   if (pillWindow && !pillWindow.isDestroyed()) return;
   const disp = screen.getPrimaryDisplay();
@@ -149,6 +187,24 @@ function createPillWindow() {
   });
 }
 
+function fadePillIn(win) {
+  if (!win || win.isDestroyed()) return;
+  if (!win.isVisible()) {
+    try { win.setOpacity(0); } catch (_) {}
+    win.showInactive();
+    let op = 0.25;
+    const step = () => {
+      if (!win || win.isDestroyed()) return;
+      try { win.setOpacity(Math.min(1, op)); } catch (_) {}
+      if (op < 1) {
+        op += 0.25;
+        setTimeout(step, 22);
+      }
+    };
+    setTimeout(step, 18);
+  }
+}
+
 function updatePillStatus(st) {
   const cfg = loadConfig();
   if (!cfg.floatingPill) {
@@ -163,7 +219,7 @@ function updatePillStatus(st) {
       pillHideTimer = null;
     }
     createPillWindow();
-    if (!pillWindow.isVisible()) pillWindow.showInactive();
+    fadePillIn(pillWindow);
     pillWindow.webContents.send('pill-status', st);
   } else {
     if (pillWindow && !pillWindow.isDestroyed() && pillWindow.isVisible()) {
@@ -281,6 +337,12 @@ app.whenReady().then(() => {
   serverModule = require('./server.js');
 
   serverModule.readyPromise.then(() => {
+    if (serverModule.setElectronHooks) {
+      serverModule.setElectronHooks({
+        captureScreen: fastCaptureToFile,
+        cropJpegBase64: fastCropToJpegBase64
+      });
+    }
     ensureMouseDaemon();
     createTray();
     createWindow();

@@ -2,6 +2,12 @@ function normWord(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
+function isIgnoredWindowTitle(title) {
+  const t = String(title || '').trim();
+  if (!t) return true;
+  return /^(sunoo|volume control|task switching|notification center|search|windows shell experience host)$/i.test(t);
+}
+
 function getContentLines(ocrData, fgWin = null) {
   if (!ocrData || !Array.isArray(ocrData.lines)) return [];
   const screenW = ocrData.width || 1920;
@@ -12,8 +18,8 @@ function getContentLines(ocrData, fgWin = null) {
   let winRight = screenW;
   let winBottom = screenH - 52;
 
-  const isSunooWindow = fgWin && /^sunoo$/i.test(String(fgWin.fgTitle || '').trim());
-  if (fgWin && !isSunooWindow && fgWin.fgW >= 300 && fgWin.fgH >= 200) {
+  const ignoreWin = fgWin && isIgnoredWindowTitle(fgWin.fgTitle);
+  if (fgWin && !ignoreWin && fgWin.fgW >= 300 && fgWin.fgH >= 200) {
     winLeft = Math.max(0, fgWin.fgX || 0);
     winTop = Math.max(0, fgWin.fgY || 0);
     winRight = Math.min(screenW, winLeft + fgWin.fgW);
@@ -59,8 +65,8 @@ function getMainCropRect(lines, ocrData, fgWin = null) {
   let winRight = screenW;
   let winBottom = screenH - 52;
 
-  const isSunooWindow = fgWin && /^sunoo$/i.test(String(fgWin.fgTitle || '').trim());
-  if (fgWin && !isSunooWindow && fgWin.fgW >= 300 && fgWin.fgH >= 200) {
+  const ignoreWin = fgWin && isIgnoredWindowTitle(fgWin.fgTitle);
+  if (fgWin && !ignoreWin && fgWin.fgW >= 300 && fgWin.fgH >= 200) {
     winLeft = Math.max(0, fgWin.fgX || 0);
     winTop = Math.max(0, fgWin.fgY || 0);
     winRight = Math.min(screenW, winLeft + fgWin.fgW);
@@ -412,6 +418,7 @@ function findNewLinesAfterScroll(prevLines, nextLines) {
 }
 
 module.exports = {
+  isIgnoredWindowTitle,
   getContentLines,
   getMainCropRect,
   buildVerbatimTimeline,

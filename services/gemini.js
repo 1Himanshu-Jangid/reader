@@ -273,14 +273,14 @@ async function streamScreenImage({
     let emittedIdx = 0;
     const tagRegex = /\[LINES:\s*(\d+)(?:\s*-\s*(\d+))?\s*\]/gi;
     const emittedBlocks = [];
+    let firstBlockPartialOffset = 0;
 
     const flushReadyBlocks = (isFinal) => {
       const matches = [...fullRaw.matchAll(tagRegex)];
       if (!matches.length) {
         if (!isFinal) {
-          // If no [LINES] tag yet, check if we have a complete first sentence to start speaking fast
           const sentenceEnd = fullRaw.search(/[.?!।]\s/);
-          if (emittedBlocks.length === 0 && sentenceEnd >= 40 && emittedIdx === 0) {
+          if (emittedBlocks.length === 0 && sentenceEnd >= 45 && emittedIdx === 0) {
             const text = fullRaw.slice(0, sentenceEnd + 1).trim();
             emittedIdx = sentenceEnd + 1;
             const b = { startLine: firstLine, endLine: Math.min(lastLine, firstLine + 2), text };
@@ -298,14 +298,34 @@ async function streamScreenImage({
         return;
       }
 
-      // Emit any complete block before the latest [LINES:] tag
-      while (emittedBlocks.length < matches.length - (isFinal ? 0 : 1)) {
-        const idx = emittedBlocks.length;
-        const m = matches[idx];
+      // Fast-start: emit the very first sentence inside Block 0 immediately before waiting for [LINES] #2
+      if (!isFinal && matches.length === 1 && emittedBlocks.length === 0 && firstBlockPartialOffset === 0) {
+        const m0 = matches[0];
+        const b0Start = m0.index + m0[0].length;
+        const b0SoFar = fullRaw.slice(b0Start);
+        const sEnd = b0SoFar.search(/[.?!।]\s/);
+        if (sEnd >= 45) {
+          const startLine = Number(m0[1]) || firstLine;
+          const endLine = Math.max(startLine, Number(m0[2] || m0[1]) || startLine);
+          const firstSentence = b0SoFar.slice(0, sEnd + 1).trim();
+          firstBlockPartialOffset = b0Start + sEnd + 1;
+          const b = { startLine, endLine, text: firstSentence };
+          emittedBlocks.push(b);
+          if (onBlock) onBlock(b);
+          return;
+        }
+      }
+
+      // Track emitted block index separately from match index when Block 0 had an early partial sentence
+      const completedMatchCount = matches.length - (isFinal ? 0 : 1);
+      const startMatchIdx = firstBlockPartialOffset > 0 ? emittedBlocks.length - 1 : emittedBlocks.length;
+
+      for (let mIdx = startMatchIdx; mIdx < completedMatchCount; mIdx++) {
+        const m = matches[mIdx];
         const startLine = Number(m[1]) || firstLine;
         const endLine = Math.max(startLine, Number(m[2] || m[1]) || startLine);
-        const textStart = m.index + m[0].length;
-        const textEnd = idx + 1 < matches.length ? matches[idx + 1].index : fullRaw.length;
+        const textStart = (mIdx === 0 && firstBlockPartialOffset > 0) ? firstBlockPartialOffset : (m.index + m[0].length);
+        const textEnd = mIdx + 1 < matches.length ? matches[mIdx + 1].index : fullRaw.length;
         const text = fullRaw.slice(textStart, textEnd).trim();
         if (text) {
           const b = { startLine, endLine, text };

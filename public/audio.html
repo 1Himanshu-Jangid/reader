@@ -6,6 +6,7 @@
 const API = 'http://127.0.0.1:4789';
 let activeToken = 0;
 let queue = [];
+let blobUrls = new Map();
 let currentIndex = -1;
 let totalExpected = null;
 let currentAudio = null;
@@ -24,6 +25,13 @@ function stopRaf() {
   }
 }
 
+function clearBlobs() {
+  for (const [, u] of blobUrls) {
+    try { URL.revokeObjectURL(u); } catch (_) {}
+  }
+  blobUrls.clear();
+}
+
 function stopAll() {
   stopRaf();
   if (currentAudio) {
@@ -40,6 +48,7 @@ function stopAll() {
     } catch (_) {}
     preloadedAudio = null;
   }
+  clearBlobs();
   queue = [];
   currentIndex = -1;
   preloadedIndex = -1;
@@ -48,11 +57,28 @@ function stopAll() {
   window.sunooOverlay.emitHighlight({ visible: false });
 }
 
+function prefetchBlob(idx, token) {
+  const item = queue[idx];
+  if (!item || !item.url || blobUrls.has(idx)) return;
+  fetch(API + item.url)
+    .then(r => (r.ok ? r.blob() : null))
+    .then(blob => {
+      if (!blob || token !== activeToken) return;
+      const objUrl = URL.createObjectURL(blob);
+      blobUrls.set(idx, objUrl);
+      if (currentIndex === idx - 1 && preloadedIndex !== idx) {
+        preloadNext(idx);
+      }
+    })
+    .catch(() => {});
+}
+
 function preloadNext(idx) {
   const item = queue[idx];
   if (!item || preloadedIndex === idx) return;
   preloadedIndex = idx;
-  preloadedAudio = new Audio(API + item.url);
+  const srcUrl = blobUrls.get(idx) || (API + item.url);
+  preloadedAudio = new Audio(srcUrl);
   preloadedAudio.preload = 'auto';
   preloadedAudio.playbackRate = playbackRate;
 }
@@ -113,6 +139,11 @@ function playIndex(idx, token) {
     try { currentAudio.pause(); } catch (_) {}
   }
 
+  if (idx > 0 && blobUrls.has(idx - 1)) {
+    try { URL.revokeObjectURL(blobUrls.get(idx - 1)); } catch (_) {}
+    blobUrls.delete(idx - 1);
+  }
+
   currentIndex = idx;
   timelineIdx = 0;
 
@@ -121,7 +152,7 @@ function playIndex(idx, token) {
     preloadedAudio = null;
     preloadedIndex = -1;
   } else {
-    currentAudio = new Audio(API + item.url);
+    currentAudio = new Audio(blobUrls.get(idx) || (API + item.url));
   }
   currentAudio.playbackRate = playbackRate;
 
@@ -159,6 +190,9 @@ window.sunooOverlay.onAudioCmd((msg) => {
   } else if (msg.cmd === 'enqueue') {
     if (msg.token !== activeToken) return;
     queue[msg.index] = msg.item;
+    if (msg.item) {
+      prefetchBlob(msg.index, activeToken);
+    }
     if (msg.item && currentIndex === msg.index - 1) {
       preloadNext(msg.index);
     }
