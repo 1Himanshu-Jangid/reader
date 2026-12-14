@@ -59,11 +59,8 @@ const askForm = document.getElementById('askForm');
 const askInput = document.getElementById('askInput');
 const askBtn = document.getElementById('askBtn');
 
-// API Settings Modal
-const settingsModal = document.getElementById('settingsModal');
-const openSettingsBtn = document.getElementById('openSettingsBtn');
+// Settings View controls
 const bannerSettingsBtn = document.getElementById('bannerSettingsBtn');
-const closeSettingsBtn = document.getElementById('closeSettingsBtn');
 const apiKeyInput = document.getElementById('apiKeyInput');
 const testKeyBtn = document.getElementById('testKeyBtn');
 const keyTestResult = document.getElementById('keyTestResult');
@@ -556,20 +553,14 @@ askForm.addEventListener('submit', async (e) => {
   }
 });
 
-// Settings Modal (API Key & Model)
+// Settings tab navigation
 function openSettings() {
   keyTestResult.textContent = '';
-  settingsModal.classList.remove('hidden');
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === 'settingsTab'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'settingsTab'));
 }
 
-function closeSettings() {
-  settingsModal.classList.add('hidden');
-}
-
-openSettingsBtn.addEventListener('click', openSettings);
 bannerSettingsBtn.addEventListener('click', openSettings);
-closeSettingsBtn.addEventListener('click', closeSettings);
-settingsModal.querySelector('.modal-backdrop').addEventListener('click', closeSettings);
 
 testKeyBtn.addEventListener('click', async () => {
   keyTestResult.textContent = 'Testing...';
@@ -584,10 +575,10 @@ testKeyBtn.addEventListener('click', async () => {
   const data = await res.json();
   if (data.ok) {
     keyTestResult.textContent = 'Key is working!';
-    keyTestResult.style.color = '#4ade80';
+    keyTestResult.style.color = '#198737';
   } else {
     keyTestResult.textContent = data.error || 'Test failed';
-    keyTestResult.style.color = '#f87171';
+    keyTestResult.style.color = '#d92b20';
   }
 });
 
@@ -596,7 +587,8 @@ saveSettingsBtn.addEventListener('click', async () => {
   if (apiKeyInput.value.trim()) payload.apiKey = apiKeyInput.value.trim();
   await saveConfigPartial(payload);
   apiKeyInput.value = '';
-  closeSettings();
+  keyTestResult.textContent = 'Saved!';
+  keyTestResult.style.color = '#198737';
 });
 
 function applyConfig(cfg) {

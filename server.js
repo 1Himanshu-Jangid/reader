@@ -1022,9 +1022,10 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
     }
     return firstItem;
   } catch (err) {
-    if (myToken === screenTriggerToken) {
-      setStatus('error', err.message || 'Failed to read screen');
+    if (err?.name === 'AbortError' || myToken !== screenTriggerToken) {
+      return firstItem;
     }
+    setStatus('error', err.message || 'Failed to read screen');
     throw err;
   } finally {
     if (myToken === screenTriggerToken) {
