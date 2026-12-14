@@ -81,12 +81,7 @@ let state = {
 
 function speedLabelText(val) {
   const s = Number(val) || 1;
-  let tag = 'Normal';
-  if (s <= 0.85) tag = 'Slow';
-  else if (s >= 1.45) tag = 'Very Fast';
-  else if (s >= 1.2) tag = 'Fast';
-  else if (s >= 1.05) tag = 'Natural';
-  return `${s.toFixed(2).replace(/\.00$/, '.0')}x (${tag})`;
+  return `${s.toFixed(2).replace(/\.00$/, '.0').replace(/(\.\d)0$/, '$1')}x`;
 }
 
 async function saveConfigPartial(partial) {

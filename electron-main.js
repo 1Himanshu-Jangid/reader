@@ -72,10 +72,10 @@ function createWindow() {
   }
 
   mainWindow = new BrowserWindow({
-    width: 500,
-    height: 820,
-    minWidth: 420,
-    minHeight: 680,
+    width: 455,
+    height: 710,
+    minWidth: 400,
+    minHeight: 620,
     title: 'Sunoo',
     icon: ICON_ICO,
     backgroundColor: '#f5f5f7',

@@ -14,7 +14,7 @@
         <div class="app-icon" aria-hidden="true">S</div>
         <div>
           <h1>Sunoo</h1>
-          <p class="subtitle">Screen &amp; PDF Reader</p>
+          <p class="subtitle">AI Screen &amp; PDF Reader</p>
         </div>
       </div>
       <div class="topbar-actions">
@@ -22,7 +22,7 @@
           <span class="pill-dot"></span>
           <span id="hotkeyLabel">Shift × 2</span>
         </span>
-        <button id="openSettingsBtn" class="icon-btn" title="API Key & Model" aria-label="Settings">
+        <button id="openSettingsBtn" class="icon-btn" title="More Settings" aria-label="Settings">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -32,102 +32,108 @@
     </header>
 
     <div id="apiKeyBanner" class="banner hidden">
-      <span>Add your Gemini API key to enable AI simplification.</span>
+      <span>Add your Gemini API key to get started.</span>
       <button id="bannerSettingsBtn" class="btn btn-primary btn-sm">Add Key</button>
     </div>
 
-    <!-- Now Playing -->
+    <!-- Clean Compact Player -->
     <section class="card player-card">
-      <div class="player-head">
-        <span id="statusBadge" class="status-badge status-idle">Ready</span>
-        <select id="playbackRate" class="chip-select" title="Player Speed">
-          <option value="0.9">0.9x</option>
-          <option value="1" selected>1.0x</option>
-          <option value="1.15">1.15x</option>
-          <option value="1.25">1.25x</option>
-          <option value="1.5">1.5x</option>
-          <option value="1.75">1.75x</option>
-          <option value="2">2.0x</option>
-        </select>
+      <div class="player-top">
+        <div class="player-info">
+          <span id="statusBadge" class="status-badge status-idle">Ready</span>
+          <h2 id="nowTitle">Press Shift twice to read</h2>
+          <p id="nowSubtitle" class="muted">Works on any PDF, article, or website</p>
+        </div>
+        <div class="controls-compact">
+          <button id="prevBtn" class="ctrl-btn" disabled title="Previous">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+          </button>
+          <button id="playPauseBtn" class="play-btn" disabled title="Play / Pause">▶</button>
+          <button id="nextBtn" class="ctrl-btn" disabled title="Next">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+          </button>
+          <button id="stopBtn" class="ctrl-btn" disabled title="Stop">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+          </button>
+        </div>
       </div>
-
-      <h2 id="nowTitle">Press Shift twice to read your screen</h2>
-      <p id="nowSubtitle" class="muted">Mouse follows along and scrolls down automatically</p>
 
       <div class="progress-wrap">
         <input id="seekBar" type="range" min="0" max="100" value="0" step="0.1" disabled />
         <div class="time-row">
           <span id="currentTime">0:00</span>
+          <select id="playbackRate" class="tiny-select" title="Player Speed">
+            <option value="0.9">0.9x</option>
+            <option value="1" selected>1.0x</option>
+            <option value="1.15">1.15x</option>
+            <option value="1.25">1.25x</option>
+            <option value="1.5">1.5x</option>
+            <option value="1.75">1.75x</option>
+            <option value="2">2.0x</option>
+          </select>
           <span id="totalTime">0:00</span>
         </div>
       </div>
 
-      <div class="controls-row">
-        <button id="prevBtn" class="ctrl-btn" disabled title="Previous">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
-        </button>
-        <button id="playPauseBtn" class="play-btn" disabled title="Play / Pause">▶</button>
-        <button id="nextBtn" class="ctrl-btn" disabled title="Next">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-        </button>
-        <button id="stopBtn" class="ctrl-btn" disabled title="Stop">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-        </button>
-      </div>
-
       <details class="transcript-box">
         <summary>Transcript</summary>
-        <p id="transcriptText" class="transcript-text muted">
-          Spoken text will appear here.
-        </p>
+        <p id="transcriptText" class="transcript-text muted">Spoken explanation will appear here.</p>
       </details>
     </section>
 
-    <!-- Segmented Tabs -->
+    <!-- Simple 2-Tab Switcher -->
     <div class="segmented" role="tablist">
-      <button class="tab active" data-tab="controlsTab">Controls</button>
-      <button class="tab" data-tab="pdfTab">PDF</button>
-      <button class="tab" data-tab="screenTab">Screen</button>
+      <button class="tab active" data-tab="screenHomeTab">Screen &amp; Voice</button>
+      <button class="tab" data-tab="pdfTab">PDF File</button>
     </div>
 
-    <!-- Controls Tab -->
-    <section id="controlsTab" class="tab-panel active">
-      <div class="card group-card">
+    <!-- Home Tab: Clean & Focused -->
+    <section id="screenHomeTab" class="tab-panel active">
+      <div class="card main-card">
         <div class="row-between">
-          <span class="label-title">Language &amp; Voice</span>
+          <span class="label-title">Language</span>
           <button id="previewVoiceBtn" class="text-btn" type="button">Test Voice</button>
         </div>
 
         <div class="lang-segmented" id="langSegmented">
-          <button type="button" class="lang-pill active" data-lang="en-IN">Indian English</button>
-          <button type="button" class="lang-pill" data-lang="hi-IN">Hindi (हिन्दी)</button>
+          <button type="button" class="lang-pill active" data-lang="en-IN">English</button>
+          <button type="button" class="lang-pill" data-lang="hi-IN">Hindi</button>
           <button type="button" class="lang-pill" data-lang="hinglish">Hinglish</button>
         </div>
 
         <div class="voice-segmented">
           <button type="button" class="voice-card active" data-gender="female">
             <strong id="femaleVoiceName">Neerja</strong>
-            <span id="femaleVoiceSub">Female · Indian English</span>
+            <span id="femaleVoiceSub">Female</span>
           </button>
           <button type="button" class="voice-card" data-gender="male">
             <strong id="maleVoiceName">Prabhat</strong>
-            <span id="maleVoiceSub">Male · Indian English</span>
+            <span id="maleVoiceSub">Male</span>
           </button>
         </div>
 
         <div class="divider"></div>
 
         <div class="row-between">
-          <span class="label-title">Reading Speed</span>
-          <span id="speedValueLabel" class="accent-val">1.05x (Natural)</span>
+          <span class="label-title">Speed</span>
+          <span id="speedValueLabel" class="accent-val">1.05x</span>
         </div>
         <input id="speechSpeedSlider" type="range" min="0.7" max="1.8" step="0.05" value="1.05" />
-      </div>
 
-      <div class="card list-card">
-        <div class="list-row">
+        <div class="divider"></div>
+
+        <div class="row-between">
+          <span class="label-title">Mode</span>
+          <select id="styleSelect" class="inline-select">
+            <option value="simple">Simple Words</option>
+            <option value="super_simple">Super Simple</option>
+            <option value="verbatim">Exact Words</option>
+          </select>
+        </div>
+
+        <div class="row-between">
           <div>
-            <div class="list-label">Two-Host Podcast Mode</div>
+            <div class="list-label">2-Host Podcast</div>
             <div class="list-sub" id="podcastSubLabel">Neerja &amp; Prabhat discuss together</div>
           </div>
           <label class="switch">
@@ -135,94 +141,32 @@
             <span class="slider"></span>
           </label>
         </div>
+      </div>
 
-        <div class="list-row">
-          <span class="list-label">Reading Mode</span>
-          <select id="styleSelect" class="inline-select">
-            <option value="simple">Explain in Simple Words</option>
-            <option value="super_simple">Super Simple (Beginner Tutor)</option>
-            <option value="verbatim">Read Exact Words</option>
-          </select>
+      <div class="card action-card">
+        <div class="row-between">
+          <div class="kbd-hint">Press <kbd>Shift</kbd> × 2 anywhere</div>
+          <button id="readScreenBtn" class="btn btn-primary btn-sm">Read Screen</button>
         </div>
-
-        <div class="list-row">
-          <span class="list-label">Shortcut Key</span>
-          <select id="hotkeyModeSelect" class="inline-select">
-            <option value="any">Any Shift × 2</option>
-            <option value="right">Right Shift × 2</option>
-            <option value="left">Left Shift × 2</option>
-          </select>
-        </div>
-
-        <div class="list-row">
-          <div>
-            <div class="list-label">Floating Mini-Pill</div>
-            <div class="list-sub">Pause, stop &amp; speed controls while reading</div>
-          </div>
-          <label class="switch">
-            <input id="floatingPillChk" type="checkbox" checked />
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="list-row">
-          <div>
-            <div class="list-label">Follow Words with Mouse</div>
-            <div class="list-sub">Moves pointer along words &amp; lines</div>
-          </div>
-          <label class="switch">
-            <input id="mouseFollowChk" type="checkbox" checked />
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="list-row sub-row" id="mouseSubControls">
-          <select id="mouseGranularitySelect" class="inline-select">
-            <option value="word">Word-by-Word</option>
-            <option value="line">Line-by-Line</option>
-          </select>
-          <select id="mouseStyleSelect" class="inline-select">
-            <option value="smooth">Smooth Glide</option>
-            <option value="snap">Instant Snap</option>
-          </select>
-        </div>
-
-        <div class="list-row">
-          <div>
-            <div class="list-label">Auto-Scroll Screen</div>
-            <div class="list-sub">Scrolls down to read next lines automatically</div>
-          </div>
-          <label class="switch">
-            <input id="autoScrollChk" type="checkbox" checked />
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="list-row">
-          <span class="list-label">Enable Shift × 2 Shortcut</span>
-          <label class="switch">
-            <input id="hotkeyEnabledChk" type="checkbox" checked />
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="list-row">
-          <span class="list-label">Launch at Windows Login</span>
-          <label class="switch">
-            <input id="autostartChk" type="checkbox" />
-            <span class="slider"></span>
-          </label>
+        <input id="screenCommandInput" class="clean-input" type="text" placeholder="Optional instruction (e.g. explain in simple words)..." />
+        <label class="muted check-plain hidden">
+          <input id="delayCaptureChk" type="checkbox" checked />
+          <span>2s delay</span>
+        </label>
+        <div id="historyWrap" class="history-wrap hidden">
+          <span class="label-title">Recent</span>
+          <div id="historyList" class="history-list"></div>
         </div>
       </div>
     </section>
 
     <!-- PDF Tab -->
-    <section id="pdfTab" class="card tab-panel">
+    <section id="pdfTab" class="card tab-panel pdf-card">
       <div id="dropZone" class="drop-zone">
         <input id="pdfFileInput" type="file" accept="application/pdf" hidden />
         <div id="pdfFileLabel">
           <strong>Choose or Drop a PDF</strong>
-          <p class="muted">Explains 40+ page documents in simple words</p>
+          <p class="muted">Reads 40+ page PDFs easily without skipping</p>
         </div>
       </div>
 
@@ -233,7 +177,7 @@
             <input id="startPageInput" type="number" min="1" value="1" />
           </label>
           <label class="field">
-            <span>Chunk Size</span>
+            <span>Pages / Chunk</span>
             <select id="pagesPerChunkSelect">
               <option value="1">1 page</option>
               <option value="2" selected>2 pages</option>
@@ -252,34 +196,6 @@
       </div>
     </section>
 
-    <!-- Screen Tab -->
-    <section id="screenTab" class="card tab-panel">
-      <div class="hotkey-hero">
-        <div class="kbd-row"><kbd>Shift</kbd><span>× 2</span></div>
-        <p class="muted">
-          Double-press Shift anywhere to capture, read aloud, follow with your mouse, and auto-scroll down. Press Shift × 2 again to stop.
-        </p>
-      </div>
-
-      <label class="field">
-        <span>Standing Instruction (Optional)</span>
-        <input id="screenCommandInput" type="text" placeholder="e.g. Explain step by step" />
-      </label>
-
-      <div class="row-between">
-        <label class="muted check-plain">
-          <input id="delayCaptureChk" type="checkbox" checked />
-          <span>2s delay before capture</span>
-        </label>
-        <button id="readScreenBtn" class="btn btn-primary">Read Screen Now</button>
-      </div>
-
-      <div id="historyWrap" class="history-wrap hidden">
-        <span class="label-title">Recent</span>
-        <div id="historyList" class="history-list"></div>
-      </div>
-    </section>
-
     <!-- Ask Follow-up -->
     <form id="askForm" class="card ask-bar">
       <input id="askInput" type="text" placeholder="Ask a question about what you heard..." />
@@ -287,33 +203,97 @@
     </form>
   </div>
 
-  <!-- API Modal -->
+  <!-- Advanced Settings Modal -->
   <div id="settingsModal" class="modal hidden">
     <div class="modal-backdrop"></div>
     <div class="modal-dialog card">
       <div class="row-between">
-        <h2>API Settings</h2>
+        <h2>Settings</h2>
         <button id="closeSettingsBtn" class="icon-btn">✕</button>
       </div>
 
-      <label class="field">
-        <span>Gemini API Key (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Get key</a>)</span>
-        <div class="input-row">
-          <input id="apiKeyInput" type="password" placeholder="Paste Gemini API key..." />
-          <button id="testKeyBtn" type="button" class="btn btn-secondary">Test</button>
-        </div>
-        <small id="keyTestResult" class="muted"></small>
-      </label>
+      <div class="modal-scroll">
+        <label class="field">
+          <span>Gemini API Key (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Get key</a>)</span>
+          <div class="input-row">
+            <input id="apiKeyInput" type="password" placeholder="Paste Gemini API key..." />
+            <button id="testKeyBtn" type="button" class="btn btn-secondary btn-sm">Test</button>
+          </div>
+          <small id="keyTestResult" class="muted"></small>
+        </label>
 
-      <label class="field">
-        <span>Model</span>
-        <select id="modelSelect">
-          <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fastest)</option>
-          <option value="gemini-3.5-flash">gemini-3.5-flash</option>
-          <option value="gemini-flash-lite-latest">gemini-flash-lite-latest</option>
-          <option value="gemini-flash-latest">gemini-flash-latest</option>
-        </select>
-      </label>
+        <label class="field">
+          <span>AI Model</span>
+          <select id="modelSelect">
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Fastest)</option>
+            <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+            <option value="gemini-flash-lite-latest">gemini-flash-lite-latest</option>
+            <option value="gemini-flash-latest">gemini-flash-latest</option>
+          </select>
+        </label>
+
+        <div class="list-card inner-list">
+          <div class="list-row">
+            <span class="list-label">Shortcut Key</span>
+            <select id="hotkeyModeSelect" class="inline-select">
+              <option value="any">Any Shift × 2</option>
+              <option value="right">Right Shift × 2</option>
+              <option value="left">Left Shift × 2</option>
+            </select>
+          </div>
+
+          <div class="list-row">
+            <span class="list-label">Auto-Scroll Screen</span>
+            <label class="switch">
+              <input id="autoScrollChk" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="list-row">
+            <span class="list-label">Floating Mini-Pill</span>
+            <label class="switch">
+              <input id="floatingPillChk" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="list-row">
+            <span class="list-label">Follow with Mouse</span>
+            <label class="switch">
+              <input id="mouseFollowChk" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="list-row sub-row" id="mouseSubControls">
+            <select id="mouseGranularitySelect" class="inline-select">
+              <option value="word">Word-by-Word</option>
+              <option value="line">Line-by-Line</option>
+            </select>
+            <select id="mouseStyleSelect" class="inline-select">
+              <option value="smooth">Smooth Glide</option>
+              <option value="snap">Instant Snap</option>
+            </select>
+          </div>
+
+          <div class="list-row">
+            <span class="list-label">Enable Shift × 2</span>
+            <label class="switch">
+              <input id="hotkeyEnabledChk" type="checkbox" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="list-row">
+            <span class="list-label">Start with Windows</span>
+            <label class="switch">
+              <input id="autostartChk" type="checkbox" />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+      </div>
 
       <button id="saveSettingsBtn" class="btn btn-primary btn-full">Save</button>
     </div>
