@@ -1470,7 +1470,7 @@ app.post('/api/circle/analyze', async (req, res) => {
 
     setStatus('thinking', 'Gemini Circle-to-Search...', 'Searching...');
     const startedAt = Date.now();
-    const fullText = await streamCircleSelection({
+    const streamRes = await streamCircleSelection({
       apiKey: cfg.apiKey,
       model: cfg.model,
       imageBase64,
@@ -1487,6 +1487,17 @@ app.post('/api/circle/analyze', async (req, res) => {
       },
       onSentence: enqueueSentence
     });
+
+    const fullText = streamRes.text;
+    if (action === 'solve' && !customQuestion && useAudioQueue) {
+      if (streamRes.isCode) {
+        enqueueSentence('Here is the solved code, ready to copy.');
+      } else if (streamRes.mathAnswer) {
+        enqueueSentence(`The answer is ${streamRes.mathAnswer}`);
+      } else if (fullText) {
+        enqueueSentence(fullText);
+      }
+    }
 
     if (activeCircleAbort === abortCtrl) activeCircleAbort = null;
 
@@ -1527,7 +1538,15 @@ app.post('/api/circle/analyze', async (req, res) => {
     };
 
     broadcast({ type: 'play_item', item, playedNatively: useAudioQueue && startedAudio });
-    sendSseEvent(res, 'done', { text: fullText, item, cropUrl: `/circle-crop.jpg?t=${Date.now()}` });
+    sendSseEvent(res, 'done', {
+      text: fullText,
+      copyText: streamRes.copyText,
+      isCode: streamRes.isCode,
+      mathAnswer: streamRes.mathAnswer,
+      action,
+      item,
+      cropUrl: `/circle-crop.jpg?t=${Date.now()}`
+    });
     res.end();
   } catch (err) {
     if (activeCircleAbort === abortCtrl) activeCircleAbort = null;

@@ -273,10 +273,12 @@ async function openCircleOverlay({ fromUi = false } = {}) {
     win.setBounds(circleTargetBounds);
 
     const sz = matched.thumbnail.getSize();
+    const cfg = loadConfig();
     win.webContents.send('circle-open', {
       imageUrl: `${APP_URL}/circle-screen.jpg?t=${Date.now()}`,
       physW: sz.width,
-      physH: sz.height
+      physH: sz.height,
+      circleShape: cfg.circleShape === 'circle' ? 'circle' : 'box'
     });
 
     circleShowFallbackTimer = setTimeout(showCircleWindowAtBounds, 350);

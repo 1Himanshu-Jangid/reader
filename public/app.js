@@ -31,6 +31,8 @@ const speedValueLabel = document.getElementById('speedValueLabel');
 const styleSelect = document.getElementById('styleSelect');
 const hotkeyModeSelect = document.getElementById('hotkeyModeSelect');
 const circleLeftShiftChk = document.getElementById('circleLeftShiftChk');
+const circleShapeSelect = document.getElementById('circleShapeSelect');
+const sidebarShapeBtns = document.querySelectorAll('.mini-seg-btn');
 const mouseFollowChk = document.getElementById('mouseFollowChk');
 const mouseSubControls = document.getElementById('mouseSubControls');
 const mouseGranularitySelect = document.getElementById('mouseGranularitySelect');
@@ -291,6 +293,16 @@ hotkeyModeSelect.addEventListener('change', () => {
 
 circleLeftShiftChk.addEventListener('change', () => {
   saveConfigPartial({ circleLeftShift: circleLeftShiftChk.checked });
+});
+
+circleShapeSelect.addEventListener('change', () => {
+  saveConfigPartial({ circleShape: circleShapeSelect.value });
+});
+
+sidebarShapeBtns.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    saveConfigPartial({ circleShape: btn.dataset.shape });
+  });
 });
 
 circleSearchBtn.addEventListener('click', () => {
@@ -639,6 +651,9 @@ function applyConfig(cfg) {
   styleSelect.value = cfg.style || 'simple';
   hotkeyModeSelect.value = cfg.hotkeyMode || 'any';
   circleLeftShiftChk.checked = cfg.circleLeftShift !== false;
+  const shape = cfg.circleShape === 'circle' ? 'circle' : 'box';
+  circleShapeSelect.value = shape;
+  sidebarShapeBtns.forEach(b => b.classList.toggle('active', b.dataset.shape === shape));
   hotkeyEnabledChk.checked = cfg.hotkeyEnabled !== false;
   pagesPerChunkSelect.value = String(cfg.pagesPerChunk || 2);
 

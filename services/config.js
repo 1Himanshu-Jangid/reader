@@ -17,6 +17,7 @@ const DEFAULTS = {
   hotkeyEnabled: true,
   hotkeyMode: 'any',
   circleLeftShift: true,
+  circleShape: 'box',
   mouseFollow: true,
   mouseGranularity: 'word',
   mouseStyle: 'smooth',
@@ -80,6 +81,9 @@ function saveConfig(partial) {
     next.voiceGender = partial.voice.includes('Prabhat') || partial.voice.includes('Madhur') ? 'male' : 'female';
   }
   next.voice = resolveVoice(next);
+  if (partial.circleShape !== undefined) {
+    next.circleShape = partial.circleShape === 'circle' ? 'circle' : 'box';
+  }
   if (partial.speechSpeed !== undefined) {
     next.speechSpeed = Math.max(0.65, Math.min(2.0, Number(partial.speechSpeed) || 1.0));
     next.speechRate = speedToRate(next.speechSpeed);
@@ -108,6 +112,7 @@ function toPublicConfig(cfg) {
     hotkeyEnabled: cfg.hotkeyEnabled,
     hotkeyMode: cfg.hotkeyMode,
     circleLeftShift: cfg.circleLeftShift !== false,
+    circleShape: cfg.circleShape === 'circle' ? 'circle' : 'box',
     mouseFollow: cfg.mouseFollow,
     mouseGranularity: cfg.mouseGranularity,
     mouseStyle: cfg.mouseStyle,

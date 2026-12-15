@@ -41,7 +41,11 @@
         </div>
         <button id="readScreenBtn" class="btn btn-primary btn-full">Read Screen Now</button>
         <button id="circleSearchBtn" class="btn btn-gemini btn-full" type="button">✦ Circle to Search</button>
-        <p class="sidebar-tip"><kbd>Right Shift</kbd> × 2 Read · <kbd>Left Shift</kbd> × 2 Circle</p>
+        <div class="mini-segmented" id="sidebarShapeSeg" title="Selection tool for Left Shift × 2">
+          <button type="button" class="mini-seg-btn active" data-shape="box">⬜ Box</button>
+          <button type="button" class="mini-seg-btn" data-shape="circle">◯ Circle</button>
+        </div>
+        <p class="sidebar-tip"><kbd>Right Shift</kbd> × 2 Read · <kbd>Left Shift</kbd> × 2 Search</p>
       </div>
     </aside>
 
@@ -253,12 +257,20 @@
             <div class="list-row">
               <div>
                 <div class="list-label">Circle Search (Left Shift × 2)</div>
-                <div class="list-sub">Circle anything on screen like Gemini</div>
+                <div class="list-sub">Select anything on screen with Gemini</div>
               </div>
               <label class="switch">
                 <input id="circleLeftShiftChk" type="checkbox" checked />
                 <span class="slider"></span>
               </label>
+            </div>
+
+            <div class="list-row">
+              <span class="list-label">Selection Shape</span>
+              <select id="circleShapeSelect" class="inline-select">
+                <option value="box">Square Box (Easy)</option>
+                <option value="circle">Circle Lasso</option>
+              </select>
             </div>
 
             <div class="list-row">
