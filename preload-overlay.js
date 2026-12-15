@@ -8,5 +8,8 @@ contextBridge.exposeInMainWorld('sunooOverlay', {
   onAudioCmd: (cb) => ipcRenderer.on('audio-cmd', (_e, data) => cb(data)),
   emitHighlight: (rect) => ipcRenderer.send('audio-highlight', rect),
   emitMouse: (pos) => ipcRenderer.send('audio-mouse', pos),
-  emitEnded: (payload) => ipcRenderer.send('audio-ended', payload)
+  emitEnded: (payload) => ipcRenderer.send('audio-ended', payload),
+  onCircleOpen: (cb) => ipcRenderer.on('circle-open', (_e, data) => cb(data)),
+  circleReadyShow: () => ipcRenderer.send('circle-ready-show'),
+  closeCircle: (stopAudio = true) => ipcRenderer.send('circle-close', { stopAudio })
 });

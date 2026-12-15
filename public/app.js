@@ -30,6 +30,7 @@ const speechSpeedSlider = document.getElementById('speechSpeedSlider');
 const speedValueLabel = document.getElementById('speedValueLabel');
 const styleSelect = document.getElementById('styleSelect');
 const hotkeyModeSelect = document.getElementById('hotkeyModeSelect');
+const circleLeftShiftChk = document.getElementById('circleLeftShiftChk');
 const mouseFollowChk = document.getElementById('mouseFollowChk');
 const mouseSubControls = document.getElementById('mouseSubControls');
 const mouseGranularitySelect = document.getElementById('mouseGranularitySelect');
@@ -51,6 +52,7 @@ const pdfWarning = document.getElementById('pdfWarning');
 
 const screenCommandInput = document.getElementById('screenCommandInput');
 const readScreenBtn = document.getElementById('readScreenBtn');
+const circleSearchBtn = document.getElementById('circleSearchBtn');
 const delayCaptureChk = document.getElementById('delayCaptureChk');
 const historyWrap = document.getElementById('historyWrap');
 const historyList = document.getElementById('historyList');
@@ -285,6 +287,14 @@ styleSelect.addEventListener('change', () => {
 
 hotkeyModeSelect.addEventListener('change', () => {
   saveConfigPartial({ hotkeyMode: hotkeyModeSelect.value });
+});
+
+circleLeftShiftChk.addEventListener('change', () => {
+  saveConfigPartial({ circleLeftShift: circleLeftShiftChk.checked });
+});
+
+circleSearchBtn.addEventListener('click', () => {
+  fetch('/api/circle/open', { method: 'POST' }).catch(() => {});
 });
 
 mouseFollowChk.addEventListener('change', () => {
@@ -628,6 +638,7 @@ function applyConfig(cfg) {
   floatingPillChk.checked = cfg.floatingPill !== false;
   styleSelect.value = cfg.style || 'simple';
   hotkeyModeSelect.value = cfg.hotkeyMode || 'any';
+  circleLeftShiftChk.checked = cfg.circleLeftShift !== false;
   hotkeyEnabledChk.checked = cfg.hotkeyEnabled !== false;
   pagesPerChunkSelect.value = String(cfg.pagesPerChunk || 2);
 

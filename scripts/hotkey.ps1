@@ -31,13 +31,25 @@ public class ShiftListener {
     private static IntPtr _kbHookID = IntPtr.Zero;
     private static IntPtr _msHookID = IntPtr.Zero;
 
-    private static int _mode = 0; // 0 = any, 1 = right only, 2 = left only
-    private static bool _isDown = false;
-    private static uint _downVk = 0;
-    private static bool _otherKeyPressed = false;
-    private static long _downTick = 0;
-    private static long _firstTapUpTick = 0;
-    private static bool _secondTapCandidate = false;
+    private class ShiftSideState {
+        public bool IsDown = false;
+        public bool OtherKeyPressed = false;
+        public long DownTick = 0;
+        public long FirstTapUpTick = 0;
+        public bool SecondTapCandidate = false;
+
+        public void Reset() {
+            IsDown = false;
+            OtherKeyPressed = false;
+            DownTick = 0;
+            FirstTapUpTick = 0;
+            SecondTapCandidate = false;
+        }
+    }
+
+    private static int _mode = 0; // 0 = both/any, 1 = right only, 2 = left only
+    private static ShiftSideState _leftState = new ShiftSideState();
+    private static ShiftSideState _rightState = new ShiftSideState();
     private static long _lastScrollEmitTick = 0;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -114,12 +126,6 @@ public class ShiftListener {
         }
     }
 
-    private static bool IsTargetShift(uint vk) {
-        if (_mode == 1) return vk == VK_RSHIFT;
-        if (_mode == 2) return vk == VK_LSHIFT;
-        return vk == VK_LSHIFT || vk == VK_RSHIFT || vk == VK_SHIFT;
-    }
-
     private static IntPtr SetHook(int idHook, LowLevelProc proc) {
         using (Process curProcess = Process.GetCurrentProcess())
         using (ProcessModule curModule = curProcess.MainModule) {
@@ -137,50 +143,62 @@ public class ShiftListener {
         return CallNextHookEx(_msHookID, nCode, wParam, lParam);
     }
 
+    private static void HandleShiftSide(ShiftSideState st, string doubleEventName, int msg, long now) {
+        if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
+            if (!st.IsDown) {
+                st.IsDown = true;
+                st.OtherKeyPressed = false;
+                st.DownTick = now;
+
+                long gap = now - st.FirstTapUpTick;
+                st.SecondTapCandidate = (st.FirstTapUpTick > 0 && gap >= 20 && gap <= 800);
+            }
+        } else if (msg == WM_KEYUP || msg == WM_SYSKEYUP) {
+            if (st.IsDown) {
+                st.IsDown = false;
+                long heldMs = now - st.DownTick;
+                if (!st.OtherKeyPressed && heldMs >= 0 && heldMs <= 700) {
+                    if (st.SecondTapCandidate) {
+                        st.FirstTapUpTick = 0;
+                        st.SecondTapCandidate = false;
+                        EmitForegroundJson();
+                        Console.WriteLine(doubleEventName);
+                        Console.Out.Flush();
+                    } else {
+                        st.FirstTapUpTick = now;
+                        Console.WriteLine("SINGLE_SHIFT");
+                        Console.Out.Flush();
+                    }
+                } else {
+                    st.FirstTapUpTick = 0;
+                    st.SecondTapCandidate = false;
+                }
+            }
+        }
+    }
+
     private static IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam) {
         if (nCode >= 0) {
             int msg = wParam.ToInt32();
             KBDLLHOOKSTRUCT kbd = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
             long now = Environment.TickCount & 0x7FFFFFFF;
 
-            if (IsTargetShift(kbd.vkCode)) {
-                if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
-                    if (!_isDown) {
-                        _isDown = true;
-                        _downVk = kbd.vkCode;
-                        _otherKeyPressed = false;
-                        _downTick = now;
-
-                        long gap = now - _firstTapUpTick;
-                        _secondTapCandidate = (_firstTapUpTick > 0 && gap >= 20 && gap <= 800);
-                    }
-                } else if (msg == WM_KEYUP || msg == WM_SYSKEYUP) {
-                    if (_isDown && kbd.vkCode == _downVk) {
-                        _isDown = false;
-                        long heldMs = now - _downTick;
-                        if (!_otherKeyPressed && heldMs >= 0 && heldMs <= 700) {
-                            if (_secondTapCandidate) {
-                                _firstTapUpTick = 0;
-                                _secondTapCandidate = false;
-                                EmitForegroundJson();
-                                Console.WriteLine("DOUBLE_SHIFT");
-                                Console.Out.Flush();
-                            } else {
-                                _firstTapUpTick = now;
-                                Console.WriteLine("SINGLE_SHIFT");
-                                Console.Out.Flush();
-                            }
-                        } else {
-                            _firstTapUpTick = 0;
-                            _secondTapCandidate = false;
-                        }
-                    }
-                }
+            if (kbd.vkCode == VK_LSHIFT && (_mode == 0 || _mode == 2)) {
+                _rightState.FirstTapUpTick = 0;
+                _rightState.SecondTapCandidate = false;
+                HandleShiftSide(_leftState, "DOUBLE_LSHIFT", msg, now);
+            } else if ((kbd.vkCode == VK_RSHIFT || kbd.vkCode == VK_SHIFT) && (_mode == 0 || _mode == 1)) {
+                _leftState.FirstTapUpTick = 0;
+                _leftState.SecondTapCandidate = false;
+                HandleShiftSide(_rightState, "DOUBLE_RSHIFT", msg, now);
             } else {
                 if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) {
-                    _otherKeyPressed = true;
-                    _firstTapUpTick = 0;
-                    _secondTapCandidate = false;
+                    _leftState.OtherKeyPressed = true;
+                    _leftState.FirstTapUpTick = 0;
+                    _leftState.SecondTapCandidate = false;
+                    _rightState.OtherKeyPressed = true;
+                    _rightState.FirstTapUpTick = 0;
+                    _rightState.SecondTapCandidate = false;
                     if (kbd.vkCode == VK_PRIOR || kbd.vkCode == VK_NEXT || kbd.vkCode == VK_UP || kbd.vkCode == VK_DOWN) {
                         EmitScrolled();
                     }

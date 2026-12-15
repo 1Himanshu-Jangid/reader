@@ -40,7 +40,8 @@
           <span id="hotkeyLabel">Shift × 2</span>
         </div>
         <button id="readScreenBtn" class="btn btn-primary btn-full">Read Screen Now</button>
-        <p class="sidebar-tip">Press <kbd>Shift</kbd> × 2 anywhere</p>
+        <button id="circleSearchBtn" class="btn btn-gemini btn-full" type="button">✦ Circle to Search</button>
+        <p class="sidebar-tip"><kbd>Right Shift</kbd> × 2 Read · <kbd>Left Shift</kbd> × 2 Circle</p>
       </div>
     </aside>
 
@@ -241,12 +242,23 @@
 
           <div class="card list-card">
             <div class="list-row">
-              <span class="list-label">Shortcut Key</span>
+              <span class="list-label">Full-Screen Shortcut</span>
               <select id="hotkeyModeSelect" class="inline-select">
                 <option value="any">Any Shift × 2</option>
                 <option value="right">Right Shift × 2</option>
                 <option value="left">Left Shift × 2</option>
               </select>
+            </div>
+
+            <div class="list-row">
+              <div>
+                <div class="list-label">Circle Search (Left Shift × 2)</div>
+                <div class="list-sub">Circle anything on screen like Gemini</div>
+              </div>
+              <label class="switch">
+                <input id="circleLeftShiftChk" type="checkbox" checked />
+                <span class="slider"></span>
+              </label>
             </div>
 
             <div class="list-row">

@@ -204,35 +204,20 @@ function buildScreenPrompt({
   return { systemInstruction, userPrompt: basePrompt + linesPreview };
 }
 
-async function streamScreenImage({
+async function streamGeminiSse({
   apiKey,
   model,
-  imageBase64,
-  imageMimeType = 'image/jpeg',
-  style,
-  language = 'en-IN',
-  podcastMode = false,
-  customCommand,
-  ocrLines = [],
-  isContinuation = false,
-  previousContext = '',
+  systemInstruction,
+  parts,
+  maxOutputTokens = 2400,
   signal,
-  onBlock
+  onDelta
 }) {
   if (!apiKey) {
     throw new Error('Gemini API key is missing. Add your API key in Settings.');
   }
   const safeModel = (model || 'gemini-3.5-flash-lite').trim();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(safeModel)}:streamGenerateContent?alt=sse`;
-  const { systemInstruction, userPrompt } = buildScreenPrompt({
-    style,
-    language,
-    podcastMode,
-    customCommand,
-    ocrLines,
-    isContinuation,
-    previousContext
-  });
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
@@ -240,9 +225,6 @@ async function streamScreenImage({
     if (signal.aborted) controller.abort();
     else signal.addEventListener('abort', () => controller.abort(), { once: true });
   }
-
-  const firstLine = ocrLines.length ? ocrLines[0].lineNumber : 1;
-  const lastLine = ocrLines.length ? ocrLines[ocrLines.length - 1].lineNumber : 999;
 
   try {
     const res = await fetch(url, {
@@ -253,15 +235,9 @@ async function streamScreenImage({
         'X-goog-api-key': apiKey.trim()
       },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents: [{
-          role: 'user',
-          parts: [
-            { text: userPrompt },
-            { inlineData: { mimeType: imageMimeType, data: imageBase64 } }
-          ]
-        }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 2400 }
+        systemInstruction: systemInstruction ? { parts: [{ text: systemInstruction }] } : undefined,
+        contents: [{ role: 'user', parts }],
+        generationConfig: { temperature: 0.4, maxOutputTokens }
       })
     });
 
@@ -274,73 +250,6 @@ async function streamScreenImage({
     const decoder = new TextDecoder('utf-8');
     let sseBuf = '';
     let fullRaw = '';
-    let emittedIdx = 0;
-    const tagRegex = /\[LINES:\s*(\d+)(?:\s*-\s*(\d+))?\s*\]/gi;
-    const emittedBlocks = [];
-    let firstBlockPartialOffset = 0;
-
-    const flushReadyBlocks = (isFinal) => {
-      const matches = [...fullRaw.matchAll(tagRegex)];
-      if (!matches.length) {
-        if (!isFinal) {
-          const sentenceEnd = fullRaw.search(/[.?!।]\s/);
-          if (emittedBlocks.length === 0 && sentenceEnd >= 45 && emittedIdx === 0) {
-            const text = fullRaw.slice(0, sentenceEnd + 1).trim();
-            emittedIdx = sentenceEnd + 1;
-            const b = { startLine: firstLine, endLine: Math.min(lastLine, firstLine + 2), text };
-            emittedBlocks.push(b);
-            if (onBlock) onBlock(b);
-          }
-          return;
-        }
-        const rem = fullRaw.slice(emittedIdx).replace(tagRegex, '').trim();
-        if (rem) {
-          const b = { startLine: firstLine, endLine: lastLine, text: rem };
-          emittedBlocks.push(b);
-          if (onBlock) onBlock(b);
-        }
-        return;
-      }
-
-      // Fast-start: emit the very first sentence inside Block 0 immediately before waiting for [LINES] #2
-      if (!isFinal && matches.length === 1 && emittedBlocks.length === 0 && firstBlockPartialOffset === 0) {
-        const m0 = matches[0];
-        const b0Start = m0.index + m0[0].length;
-        const b0SoFar = fullRaw.slice(b0Start);
-        const sEnd = b0SoFar.search(/[.?!।]\s/);
-        if (sEnd >= 45) {
-          const startLine = Number(m0[1]) || firstLine;
-          const endLine = Math.max(startLine, Number(m0[2] || m0[1]) || startLine);
-          const firstSentence = b0SoFar.slice(0, sEnd + 1).trim();
-          firstBlockPartialOffset = b0Start + sEnd + 1;
-          const b = { startLine, endLine, text: firstSentence };
-          emittedBlocks.push(b);
-          if (onBlock) onBlock(b);
-          return;
-        }
-      }
-
-      // Track emitted block index separately from match index when Block 0 had an early partial sentence
-      const completedMatchCount = matches.length - (isFinal ? 0 : 1);
-      const startMatchIdx = firstBlockPartialOffset > 0 ? emittedBlocks.length - 1 : emittedBlocks.length;
-
-      for (let mIdx = startMatchIdx; mIdx < completedMatchCount; mIdx++) {
-        const m = matches[mIdx];
-        const startLine = Number(m[1]) || firstLine;
-        const endLine = Math.max(startLine, Number(m[2] || m[1]) || startLine);
-        const textStart = (mIdx === 0 && firstBlockPartialOffset > 0) ? firstBlockPartialOffset : (m.index + m[0].length);
-        const textEnd = mIdx + 1 < matches.length ? matches[mIdx + 1].index : fullRaw.length;
-        const text = fullRaw.slice(textStart, textEnd).trim();
-        if (text) {
-          const b = { startLine, endLine, text };
-          emittedBlocks.push(b);
-          if (onBlock) onBlock(b);
-        } else {
-          emittedBlocks.push({ startLine, endLine, text: '' });
-        }
-        emittedIdx = textEnd;
-      }
-    };
 
     while (true) {
       const { value, done } = await reader.read();
@@ -360,19 +269,135 @@ async function streamScreenImage({
             .join('');
           if (delta) {
             fullRaw += delta;
-            flushReadyBlocks(false);
+            if (onDelta) onDelta(delta, fullRaw);
           }
         } catch (_) {}
       }
     }
 
-    flushReadyBlocks(true);
-    const validBlocks = emittedBlocks.filter(b => b.text && b.text.length > 0);
-    const fullText = validBlocks.map(b => b.text).join('\n').trim();
-    return { fullText, blocks: validBlocks };
+    return fullRaw;
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function streamScreenImage({
+  apiKey,
+  model,
+  imageBase64,
+  imageMimeType = 'image/jpeg',
+  style,
+  language = 'en-IN',
+  podcastMode = false,
+  customCommand,
+  ocrLines = [],
+  isContinuation = false,
+  previousContext = '',
+  signal,
+  onBlock
+}) {
+  const { systemInstruction, userPrompt } = buildScreenPrompt({
+    style,
+    language,
+    podcastMode,
+    customCommand,
+    ocrLines,
+    isContinuation,
+    previousContext
+  });
+
+  const firstLine = ocrLines.length ? ocrLines[0].lineNumber : 1;
+  const lastLine = ocrLines.length ? ocrLines[ocrLines.length - 1].lineNumber : 999;
+
+  let fullRaw = '';
+  let emittedIdx = 0;
+  const tagRegex = /\[LINES:\s*(\d+)(?:\s*-\s*(\d+))?\s*\]/gi;
+  const emittedBlocks = [];
+  let firstBlockPartialOffset = 0;
+
+  const flushReadyBlocks = (isFinal) => {
+    const matches = [...fullRaw.matchAll(tagRegex)];
+    if (!matches.length) {
+      if (!isFinal) {
+        const sentenceEnd = fullRaw.search(/[.?!।]\s/);
+        if (emittedBlocks.length === 0 && sentenceEnd >= 45 && emittedIdx === 0) {
+          const text = fullRaw.slice(0, sentenceEnd + 1).trim();
+          emittedIdx = sentenceEnd + 1;
+          const b = { startLine: firstLine, endLine: Math.min(lastLine, firstLine + 2), text };
+          emittedBlocks.push(b);
+          if (onBlock) onBlock(b);
+        }
+        return;
+      }
+      const rem = fullRaw.slice(emittedIdx).replace(tagRegex, '').trim();
+      if (rem) {
+        const b = { startLine: firstLine, endLine: lastLine, text: rem };
+        emittedBlocks.push(b);
+        if (onBlock) onBlock(b);
+      }
+      return;
+    }
+
+    // Fast-start: emit the very first sentence inside Block 0 immediately before waiting for [LINES] #2
+    if (!isFinal && matches.length === 1 && emittedBlocks.length === 0 && firstBlockPartialOffset === 0) {
+      const m0 = matches[0];
+      const b0Start = m0.index + m0[0].length;
+      const b0SoFar = fullRaw.slice(b0Start);
+      const sEnd = b0SoFar.search(/[.?!।]\s/);
+      if (sEnd >= 45) {
+        const startLine = Number(m0[1]) || firstLine;
+        const endLine = Math.max(startLine, Number(m0[2] || m0[1]) || startLine);
+        const firstSentence = b0SoFar.slice(0, sEnd + 1).trim();
+        firstBlockPartialOffset = b0Start + sEnd + 1;
+        const b = { startLine, endLine, text: firstSentence };
+        emittedBlocks.push(b);
+        if (onBlock) onBlock(b);
+        return;
+      }
+    }
+
+    // Track emitted block index separately from match index when Block 0 had an early partial sentence
+    const completedMatchCount = matches.length - (isFinal ? 0 : 1);
+    const startMatchIdx = firstBlockPartialOffset > 0 ? emittedBlocks.length - 1 : emittedBlocks.length;
+
+    for (let mIdx = startMatchIdx; mIdx < completedMatchCount; mIdx++) {
+      const m = matches[mIdx];
+      const startLine = Number(m[1]) || firstLine;
+      const endLine = Math.max(startLine, Number(m[2] || m[1]) || startLine);
+      const textStart = (mIdx === 0 && firstBlockPartialOffset > 0) ? firstBlockPartialOffset : (m.index + m[0].length);
+      const textEnd = mIdx + 1 < matches.length ? matches[mIdx + 1].index : fullRaw.length;
+      const text = fullRaw.slice(textStart, textEnd).trim();
+      if (text) {
+        const b = { startLine, endLine, text };
+        emittedBlocks.push(b);
+        if (onBlock) onBlock(b);
+      } else {
+        emittedBlocks.push({ startLine, endLine, text: '' });
+      }
+      emittedIdx = textEnd;
+    }
+  };
+
+  fullRaw = await streamGeminiSse({
+    apiKey,
+    model,
+    systemInstruction,
+    parts: [
+      { text: userPrompt },
+      { inlineData: { mimeType: imageMimeType, data: imageBase64 } }
+    ],
+    maxOutputTokens: 2400,
+    signal,
+    onDelta: (_delta, currentFull) => {
+      fullRaw = currentFull;
+      flushReadyBlocks(false);
+    }
+  });
+
+  flushReadyBlocks(true);
+  const validBlocks = emittedBlocks.filter(b => b.text && b.text.length > 0);
+  const fullText = validBlocks.map(b => b.text).join('\n').trim();
+  return { fullText, blocks: validBlocks };
 }
 
 async function explainPdfChunk({
@@ -457,6 +482,87 @@ async function askFollowUp({ apiKey, model, contextText, question, style, langua
   });
 }
 
+const CIRCLE_ACTION_PROMPTS = {
+  explain:
+    'Look closely at what the user circled on their screen. Explain clearly what it is and what it means in very simple, everyday words with a quick helpful example when useful. Cover any text, formula, code, icon, diagram, chart, error, or image directly—never say "this image shows".',
+  identify:
+    'Identify exactly what the user circled on their screen (object, app, person, logo, symbol, product, UI control, landmark, error, or concept). Tell the user clearly what it is, what it does, and the most useful facts about it.',
+  solve:
+    'The user circled a problem, question, equation, quiz, code snippet, or error on screen. Solve or fix it step by step in simple, everyday words and clearly state the final answer or fix.',
+  translate:
+    'Translate and explain everything inside the circled area into natural, simple everyday Hindi mixed smoothly with clear technical terms if needed so it is effortless to understand.'
+};
+
+async function streamCircleSelection({
+  apiKey,
+  model,
+  imageBase64,
+  imageMimeType = 'image/jpeg',
+  ocrText = '',
+  action = 'explain',
+  customQuestion = '',
+  previousContext = '',
+  style = 'explain_lines',
+  language = 'en-IN',
+  signal,
+  onDelta,
+  onSentence
+}) {
+  const effectiveLang = action === 'translate' ? 'hi-IN' : language;
+  const actionRule = customQuestion && customQuestion.trim()
+    ? `Answer the user's specific question directly about the circled screen region: "${customQuestion.trim()}".`
+    : (CIRCLE_ACTION_PROMPTS[action] || CIRCLE_ACTION_PROMPTS.explain);
+
+  const systemInstruction = [
+    'You are Sunoo Circle-to-Search, an instant visual AI assistant on Windows.',
+    actionRule,
+    getStylePrompt(style === 'verbatim' ? 'simple' : style, effectiveLang),
+    SPOKEN_RULES,
+    'Keep your response crisp, focused strictly on what is circled, and easy to both skim quickly and listen to.'
+  ].filter(Boolean).join(' ');
+
+  const promptParts = [
+    previousContext ? `Earlier answer about this selection:\n${previousContext.slice(0, 1500)}\n` : '',
+    customQuestion && customQuestion.trim()
+      ? `User question: ${customQuestion.trim()}`
+      : 'Explain/answer what is shown in this circled area from the user screen.',
+    ocrText ? `\nReadable text inside selection:\n${ocrText.slice(0, 2500)}` : ''
+  ].filter(Boolean).join('\n');
+
+  let cursor = 0;
+  const fullText = await streamGeminiSse({
+    apiKey,
+    model,
+    systemInstruction,
+    parts: [
+      { text: promptParts },
+      { inlineData: { mimeType: imageMimeType, data: imageBase64 } }
+    ],
+    maxOutputTokens: 1400,
+    signal,
+    onDelta: (delta, fullSoFar) => {
+      if (onDelta) onDelta(delta, fullSoFar);
+      if (onSentence) {
+        while (true) {
+          const slice = fullSoFar.slice(cursor);
+          const idx = slice.search(/[.?!।](?:\s|$)/);
+          if (idx === -1 || idx < 22) break;
+          const endPos = cursor + idx + 1;
+          const sentence = fullSoFar.slice(cursor, endPos).trim();
+          cursor = endPos;
+          if (sentence) onSentence(sentence);
+        }
+      }
+    }
+  });
+
+  if (onSentence) {
+    const rem = fullText.slice(cursor).trim();
+    if (rem) onSentence(rem);
+  }
+  return fullText.trim();
+}
+
 async function testApiKey(apiKey, model) {
   const reply = await callGemini({
     apiKey,
@@ -470,6 +576,7 @@ async function testApiKey(apiKey, model) {
 module.exports = {
   explainScreenImage,
   streamScreenImage,
+  streamCircleSelection,
   explainPdfChunk,
   askFollowUp,
   testApiKey

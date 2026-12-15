@@ -17,7 +17,7 @@ const {
   cleanTextForSpeech,
   splitForTts
 } = require('./services/tts');
-const { explainScreenImage, streamScreenImage, explainPdfChunk, askFollowUp, testApiKey } = require('./services/gemini');
+const { explainScreenImage, streamScreenImage, streamCircleSelection, explainPdfChunk, askFollowUp, testApiKey } = require('./services/gemini');
 const { extractPdfPages } = require('./services/pdf');
 const { isIgnoredWindowTitle, getContentLines, getMainCropRect, buildVerbatimTimeline, buildAnchoredTimeline, analyzeScreenChange } = require('./services/mouseTimeline');
 
@@ -26,6 +26,8 @@ const HOST = '127.0.0.1';
 const TEMP_DIR = path.join(__dirname, 'temp');
 const SCREEN_PATH = path.join(TEMP_DIR, 'screen.png');
 const CROPPED_SCREEN_PATH = path.join(TEMP_DIR, 'screen-cropped.jpg');
+const CIRCLE_SCREEN_PATH = path.join(TEMP_DIR, 'circle-screen.jpg');
+const CIRCLE_CROP_PATH = path.join(TEMP_DIR, 'circle-crop.jpg');
 const HOTKEY_SCRIPT = path.join(__dirname, 'scripts', 'hotkey.ps1');
 const CAPTURE_SCRIPT = path.join(__dirname, 'scripts', 'capture.ps1');
 const CROP_SCRIPT = path.join(__dirname, 'scripts', 'crop.ps1');
@@ -61,6 +63,16 @@ app.use('/audio', express.static(AUDIO_DIR));
 app.get('/icon.png', (req, res) => {
   res.sendFile(path.join(__dirname, 'assets', 'sunoo.png'));
 });
+app.get('/circle-screen.jpg', (req, res) => {
+  if (!fs.existsSync(CIRCLE_SCREEN_PATH)) return res.status(404).end();
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(CIRCLE_SCREEN_PATH);
+});
+app.get('/circle-crop.jpg', (req, res) => {
+  if (!fs.existsSync(CIRCLE_CROP_PATH)) return res.status(404).end();
+  res.setHeader('Cache-Control', 'no-store');
+  res.sendFile(CIRCLE_CROP_PATH);
+});
 app.use(express.static(path.join(__dirname, 'public')));
 
 const upload = multer({
@@ -82,6 +94,7 @@ let userScrolledDuringClip = false;
 let currentSpeedRatio = loadConfig().speechSpeed || 1.05;
 let screenTriggerToken = 0;
 let activeStreamAbort = null;
+let activeCircleAbort = null;
 let electronHooks = null;
 let lastHotkeyFg = null;
 
@@ -137,6 +150,10 @@ function stopNativeAudio() {
   if (activeStreamAbort) {
     try { activeStreamAbort.abort(); } catch (_) {}
     activeStreamAbort = null;
+  }
+  if (activeCircleAbort) {
+    try { activeCircleAbort.abort(); } catch (_) {}
+    activeCircleAbort = null;
   }
   const wasActive = isNativePlaying || Boolean(nativeAudioProc) || isCapturingScreen;
   isNativePlaying = false;
@@ -467,7 +484,8 @@ async function playBlocksStreamingNatively(blocks, {
 function startHotkeyListener() {
   if (hotkeyProc) return;
   const cfg = loadConfig();
-  if (!cfg.hotkeyEnabled) {
+  const circleEnabled = cfg.circleLeftShift !== false;
+  if (!cfg.hotkeyEnabled && !circleEnabled) {
     hotkeyStatus = 'disabled';
     broadcast({ type: 'hotkey_status', status: hotkeyStatus });
     return;
@@ -476,7 +494,7 @@ function startHotkeyListener() {
   hotkeyStatus = 'starting';
   broadcast({ type: 'hotkey_status', status: hotkeyStatus });
 
-  const mode = ['right', 'left'].includes(cfg.hotkeyMode) ? cfg.hotkeyMode : 'any';
+  const mode = circleEnabled ? 'any' : (['right', 'left'].includes(cfg.hotkeyMode) ? cfg.hotkeyMode : 'any');
   hotkeyProc = spawn(
     'powershell.exe',
     ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', HOTKEY_SCRIPT, '-Mode', mode],
@@ -492,7 +510,7 @@ function startHotkeyListener() {
       const msg = line.trim();
       if (msg === 'LISTENING') {
         hotkeyStatus = 'listening';
-        writeLog('Hotkey listener active (mode=' + mode + ')');
+        writeLog('Hotkey listener active (mode=' + mode + ', circleLeftShift=' + circleEnabled + ')');
         playBeep(660, 60);
         broadcast({ type: 'hotkey_status', status: hotkeyStatus });
       } else if (msg === 'SINGLE_SHIFT') {
@@ -511,7 +529,15 @@ function startHotkeyListener() {
             serverEvents.emit('audio_cmd', { cmd: 'pause_visuals' });
           }
         }
-      } else if (msg === 'DOUBLE_SHIFT' || msg === 'DOUBLE_RSHIFT') {
+      } else if (msg === 'DOUBLE_LSHIFT' && loadConfig().circleLeftShift !== false) {
+        writeLog('Circle-to-Search hotkey triggered (Left Shift x 2)');
+        playBeep(880, 65);
+        serverEvents.emit('circle_search');
+      } else if (msg === 'DOUBLE_SHIFT' || msg === 'DOUBLE_RSHIFT' || msg === 'DOUBLE_LSHIFT') {
+        const latestCfg = loadConfig();
+        if (!latestCfg.hotkeyEnabled) continue;
+        if (msg === 'DOUBLE_LSHIFT' && latestCfg.hotkeyMode === 'right') continue;
+        if (msg === 'DOUBLE_RSHIFT' && latestCfg.hotkeyMode === 'left') continue;
         writeLog('Hotkey triggered: ' + msg);
         if (isNativePlaying || nativeAudioProc || isCapturingScreen) {
           stopNativeAudio();
@@ -537,7 +563,7 @@ function startHotkeyListener() {
   hotkeyProc.on('exit', () => {
     hotkeyProc = null;
     const latestCfg = loadConfig();
-    if (latestCfg.hotkeyEnabled) {
+    if (latestCfg.hotkeyEnabled || latestCfg.circleLeftShift !== false) {
       hotkeyStatus = 'restarting';
       broadcast({ type: 'hotkey_status', status: hotkeyStatus });
       setTimeout(startHotkeyListener, 1500);
@@ -1152,9 +1178,13 @@ app.get('/api/config', (req, res) => {
 app.post('/api/config', (req, res) => {
   const prev = loadConfig();
   const next = saveConfig(req.body || {});
-  if (prev.hotkeyEnabled !== next.hotkeyEnabled || prev.hotkeyMode !== next.hotkeyMode) {
+  if (
+    prev.hotkeyEnabled !== next.hotkeyEnabled ||
+    prev.hotkeyMode !== next.hotkeyMode ||
+    prev.circleLeftShift !== next.circleLeftShift
+  ) {
     stopHotkeyListener();
-    if (next.hotkeyEnabled) startHotkeyListener();
+    if (next.hotkeyEnabled || next.circleLeftShift !== false) startHotkeyListener();
   }
   if (req.body?.speechSpeed !== undefined) {
     setNativeSpeedRatio(next.speechSpeed, false);
@@ -1268,6 +1298,246 @@ app.post('/api/screen/read', async (req, res) => {
     res.json({ ok: true, item });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/circle/open', (req, res) => {
+  serverEvents.emit('circle_search', { fromUi: true });
+  res.json({ ok: true });
+});
+
+app.post('/api/circle/close', (req, res) => {
+  const stopAudio = req.body?.stopAudio !== false;
+  if (stopAudio) stopNativeAudio();
+  serverEvents.emit('circle_close');
+  res.json({ ok: true });
+});
+
+function sendSseEvent(res, event, data) {
+  if (res.writableEnded) return;
+  res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+function cropCircleFallback(rect) {
+  return new Promise((resolve) => {
+    if (!fs.existsSync(CIRCLE_SCREEN_PATH)) return resolve(null);
+    execFile(
+      'powershell.exe',
+      [
+        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', CROP_SCRIPT,
+        '-InPath', CIRCLE_SCREEN_PATH,
+        '-OutPath', CIRCLE_CROP_PATH,
+        '-X', String(Math.round(rect.x || 0)),
+        '-Y', String(Math.round(rect.y || 0)),
+        '-W', String(Math.round(rect.w || 0)),
+        '-H', String(Math.round(rect.h || 0))
+      ],
+      { windowsHide: true, timeout: 6000 },
+      (err) => {
+        if (err || !fs.existsSync(CIRCLE_CROP_PATH)) return resolve(null);
+        try {
+          resolve(fs.readFileSync(CIRCLE_CROP_PATH).toString('base64'));
+        } catch (_) {
+          resolve(null);
+        }
+      }
+    );
+  });
+}
+
+app.post('/api/circle/analyze', async (req, res) => {
+  const body = req.body || {};
+  const action = String(body.action || 'explain');
+  const customQuestion = String(body.customQuestion || '').trim();
+  const previousContext = String(body.previousContext || '').trim();
+  const speak = body.speak !== false;
+  const rerunLastCrop = Boolean(body.rerunLastCrop);
+
+  stopNativeAudio();
+
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  const abortCtrl = new AbortController();
+  activeCircleAbort = abortCtrl;
+  res.on('close', () => {
+    if (!res.writableFinished) abortCtrl.abort();
+  });
+
+  try {
+    const cfg = loadConfig();
+    if (!cfg.apiKey) {
+      throw new Error('Please add your Gemini API key in Settings first.');
+    }
+
+    let imageBase64 = null;
+    if (rerunLastCrop && fs.existsSync(CIRCLE_CROP_PATH)) {
+      imageBase64 = fs.readFileSync(CIRCLE_CROP_PATH).toString('base64');
+    } else {
+      const normRect = {
+        normX: Math.max(0, Math.min(1, Number(body.normX) || 0)),
+        normY: Math.max(0, Math.min(1, Number(body.normY) || 0)),
+        normW: Math.max(0.02, Math.min(1, Number(body.normW) || 0.3)),
+        normH: Math.max(0.02, Math.min(1, Number(body.normH) || 0.2))
+      };
+
+      if (electronHooks?.cropCircleJpeg) {
+        imageBase64 = await electronHooks.cropCircleJpeg(normRect, CIRCLE_CROP_PATH);
+      } else if (Number.isFinite(body.pxW) && Number.isFinite(body.pxH)) {
+        imageBase64 = await cropCircleFallback({
+          x: normRect.normX * body.pxW,
+          y: normRect.normY * body.pxH,
+          w: normRect.normW * body.pxW,
+          h: normRect.normH * body.pxH
+        });
+      }
+    }
+
+    if (!imageBase64) {
+      throw new Error('Could not crop the circled screen region.');
+    }
+
+    const ocrPromise = fs.existsSync(CIRCLE_CROP_PATH)
+      ? Promise.race([
+          extractScreenOcr(CIRCLE_CROP_PATH),
+          new Promise(r => setTimeout(() => r(null), 900))
+        ])
+      : Promise.resolve(null);
+
+    const ocrData = await ocrPromise;
+    if (abortCtrl.signal.aborted) return;
+    const ocrText = Array.isArray(ocrData?.lines) ? ocrData.lines.map(l => l.text).join('\n') : '';
+
+    currentSpeedRatio = cfg.speechSpeed || 1.05;
+    const effectiveLang = action === 'translate' ? 'hi-IN' : cfg.language;
+    const voice = resolveVoice({ language: effectiveLang, voiceGender: cfg.voiceGender });
+    const useAudioQueue = Boolean(speak && process.env.SUNOO_EMBEDDED === '1');
+
+    let playTok = 0;
+    let endWait = null;
+    let startedAudio = false;
+    let chunkCounter = 0;
+    let firstAudioUrl = '';
+    let synthChain = Promise.resolve();
+
+    if (useAudioQueue) {
+      nativePlayToken++;
+      playTok = nativePlayToken;
+      isNativePlaying = true;
+      isNativePaused = false;
+      endWait = new Promise((resolve) => {
+        nativeDoneResolvers.set(playTok, resolve);
+      });
+    }
+
+    const enqueueSentence = (sentence) => {
+      if (!useAudioQueue) return;
+      const cleaned = cleanTextForSpeech(sentence);
+      if (!cleaned) return;
+      const parts = splitForTts(cleaned, 700, chunkCounter === 0 ? 220 : 700);
+      for (const part of parts) {
+        const idx = chunkCounter++;
+        synthChain = synthChain.then(async () => {
+          if (playTok !== nativePlayToken || abortCtrl.signal.aborted) return;
+          const audio = await synthesizeToFile(part, { voice, rate: '+0%' }).catch(() => null);
+          if (playTok !== nativePlayToken || abortCtrl.signal.aborted || !audio) return;
+          if (!startedAudio) {
+            startedAudio = true;
+            firstAudioUrl = audio.url;
+            setStatus('speaking', 'Speaking Circle answer...', 'Speaking');
+            serverEvents.emit('audio_cmd', {
+              cmd: 'start',
+              token: playTok,
+              totalExpected: null,
+              moveMouse: false,
+              showHighlight: false,
+              speedRatio: currentSpeedRatio,
+              firstItem: { url: audio.url, timeline: [] }
+            });
+          } else {
+            serverEvents.emit('audio_cmd', {
+              cmd: 'enqueue',
+              token: playTok,
+              index: idx,
+              item: { url: audio.url, timeline: [] }
+            });
+          }
+        });
+      }
+    };
+
+    setStatus('thinking', 'Gemini Circle-to-Search...', 'Searching...');
+    const startedAt = Date.now();
+    const fullText = await streamCircleSelection({
+      apiKey: cfg.apiKey,
+      model: cfg.model,
+      imageBase64,
+      imageMimeType: 'image/jpeg',
+      ocrText,
+      action,
+      customQuestion,
+      previousContext,
+      style: cfg.style,
+      language: cfg.language,
+      signal: abortCtrl.signal,
+      onDelta: (delta) => {
+        sendSseEvent(res, 'delta', { delta });
+      },
+      onSentence: enqueueSentence
+    });
+
+    if (activeCircleAbort === abortCtrl) activeCircleAbort = null;
+
+    await synthChain;
+    if (useAudioQueue) {
+      if (playTok === nativePlayToken && startedAudio) {
+        serverEvents.emit('audio_cmd', { cmd: 'seal', token: playTok, totalExpected: chunkCounter });
+        endWait.finally(() => {
+          nativeDoneResolvers.delete(playTok);
+          if (playTok === nativePlayToken) {
+            isNativePlaying = false;
+            isNativePaused = false;
+            setStatus('idle', 'Ready', 'Ready');
+          }
+        });
+      } else {
+        nativeDoneResolvers.delete(playTok);
+        if (playTok === nativePlayToken) {
+          isNativePlaying = false;
+          setStatus('idle', 'Ready', 'Ready');
+        }
+      }
+    } else {
+      setStatus('idle', 'Circle answer ready', 'Ready');
+    }
+
+    const elapsedMs = Date.now() - startedAt;
+    const item = {
+      id: `cir-${Date.now()}`,
+      source: 'screen',
+      title: customQuestion
+        ? `Circle Ask: ${customQuestion.slice(0, 38)}${customQuestion.length > 38 ? '...' : ''}`
+        : `Circle Search (${action})`,
+      subtitle: `Circle Selection • ${(elapsedMs / 1000).toFixed(1)}s`,
+      text: fullText,
+      audioUrl: firstAudioUrl,
+      createdAt: Date.now()
+    };
+
+    broadcast({ type: 'play_item', item, playedNatively: useAudioQueue && startedAudio });
+    sendSseEvent(res, 'done', { text: fullText, item, cropUrl: `/circle-crop.jpg?t=${Date.now()}` });
+    res.end();
+  } catch (err) {
+    if (activeCircleAbort === abortCtrl) activeCircleAbort = null;
+    if (err?.name === 'AbortError') {
+      res.end();
+      return;
+    }
+    setStatus('error', err.message || 'Circle search failed');
+    sendSseEvent(res, 'error', { error: err.message || 'Circle search failed' });
+    res.end();
   }
 });
 

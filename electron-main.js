@@ -15,16 +15,19 @@ const ICON_ICO = path.join(__dirname, 'assets', 'sunoo.ico');
 const ICON_PNG = path.join(__dirname, 'assets', 'sunoo.png');
 const PRELOAD_PATH = path.join(__dirname, 'preload-overlay.js');
 const MOUSE_DAEMON_SCRIPT = path.join(__dirname, 'scripts', 'mouse-daemon.ps1');
+const CIRCLE_SCREEN_PATH = path.join(__dirname, 'temp', 'circle-screen.jpg');
 const APP_URL = 'http://127.0.0.1:4789';
 
 let mainWindow = null;
 let pillWindow = null;
 let audioWindow = null;
+let circleWindow = null;
 let mouseDaemonProc = null;
 let tray = null;
 let isQuitting = false;
 let serverModule = null;
 let pillHideTimer = null;
+let circleShowFallbackTimer = null;
 
 function ensureMouseDaemon() {
   if (mouseDaemonProc) return;
@@ -112,6 +115,9 @@ function createWindow() {
 }
 
 let lastCapturedImage = null;
+let circleCapturedImage = null;
+let circleOpening = false;
+let circleTargetBounds = null;
 
 async function fastCaptureToFile(outPngPath) {
   const disp = screen.getPrimaryDisplay();
@@ -148,6 +154,139 @@ function fastCropToJpegBase64(rect) {
   }
   return cropped.toJPEG(78).toString('base64');
 }
+function cropCircleJpeg(normRect, outPath) {
+  if (!circleCapturedImage || circleCapturedImage.isEmpty()) return null;
+  const sz = circleCapturedImage.getSize();
+  const x = Math.max(0, Math.min(sz.width - 1, Math.round((normRect.normX || 0) * sz.width)));
+  const y = Math.max(0, Math.min(sz.height - 1, Math.round((normRect.normY || 0) * sz.height)));
+  const w = Math.max(24, Math.min(sz.width - x, Math.round((normRect.normW || 0.25) * sz.width)));
+  const h = Math.max(24, Math.min(sz.height - y, Math.round((normRect.normH || 0.2) * sz.height)));
+  let cropped = circleCapturedImage.crop({ x, y, width: w, height: h });
+  if (w > 1400) {
+    cropped = cropped.resize({ width: 1400, quality: 'good' });
+  }
+  const jpgBuf = cropped.toJPEG(86);
+  if (outPath) {
+    try { fs.writeFileSync(outPath, jpgBuf); } catch (_) {}
+  }
+  return jpgBuf.toString('base64');
+}
+
+function createCircleWindow() {
+  if (circleWindow && !circleWindow.isDestroyed()) return circleWindow;
+  const disp = screen.getPrimaryDisplay();
+  circleWindow = new BrowserWindow({
+    x: disp.bounds.x,
+    y: disp.bounds.y,
+    width: disp.bounds.width,
+    height: disp.bounds.height,
+    frame: false,
+    thickFrame: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    enableLargerThanScreen: true,
+    backgroundColor: '#0c101b',
+    show: false,
+    webPreferences: {
+      preload: PRELOAD_PATH,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  });
+  circleWindow.setAlwaysOnTop(true, 'screen-saver');
+  circleWindow.loadURL(`${APP_URL}/circle.html`);
+  circleWindow.on('closed', () => {
+    circleWindow = null;
+  });
+  return circleWindow;
+}
+
+function showCircleWindowAtBounds() {
+  if (!circleWindow || circleWindow.isDestroyed()) return;
+  if (circleShowFallbackTimer) {
+    clearTimeout(circleShowFallbackTimer);
+    circleShowFallbackTimer = null;
+  }
+  if (circleTargetBounds) {
+    try { circleWindow.setBounds(circleTargetBounds); } catch (_) {}
+  }
+  circleWindow.setAlwaysOnTop(true, 'screen-saver');
+  circleWindow.show();
+  circleWindow.focus();
+}
+
+function closeCircleOverlay({ stopAudio = true } = {}) {
+  if (circleShowFallbackTimer) {
+    clearTimeout(circleShowFallbackTimer);
+    circleShowFallbackTimer = null;
+  }
+  if (stopAudio) {
+    serverModule?.stopNativeAudio?.();
+  }
+  if (circleWindow && !circleWindow.isDestroyed() && circleWindow.isVisible()) {
+    circleWindow.hide();
+  }
+}
+
+async function openCircleOverlay({ fromUi = false } = {}) {
+  if (circleOpening) return;
+  if (circleWindow && !circleWindow.isDestroyed() && circleWindow.isVisible()) {
+    closeCircleOverlay({ stopAudio: true });
+    return;
+  }
+  circleOpening = true;
+  try {
+    serverModule?.stopNativeAudio?.();
+    if (fromUi && mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      mainWindow.hide();
+      await new Promise(r => setTimeout(r, 240));
+    }
+
+    const cursorPt = screen.getCursorScreenPoint();
+    const disp = screen.getDisplayNearestPoint(cursorPt) || screen.getPrimaryDisplay();
+    const sf = disp.scaleFactor || 1;
+    const physW = Math.round(disp.size.width * sf);
+    const physH = Math.round(disp.size.height * sf);
+
+    const sources = await desktopCapturer.getSources({
+      types: ['screen'],
+      thumbnailSize: { width: physW, height: physH }
+    });
+    const matched = sources.find(s => String(s.display_id) === String(disp.id)) || sources[0];
+    if (!matched || matched.thumbnail.isEmpty()) return;
+
+    circleCapturedImage = matched.thumbnail;
+    const tempDir = path.dirname(CIRCLE_SCREEN_PATH);
+    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
+    fs.writeFileSync(CIRCLE_SCREEN_PATH, matched.thumbnail.toJPEG(90));
+
+    const win = createCircleWindow();
+    if (win.webContents.isLoading()) {
+      await new Promise(resolve => win.webContents.once('did-finish-load', resolve));
+    }
+
+    circleTargetBounds = { ...disp.bounds };
+    win.setBounds(circleTargetBounds);
+
+    const sz = matched.thumbnail.getSize();
+    win.webContents.send('circle-open', {
+      imageUrl: `${APP_URL}/circle-screen.jpg?t=${Date.now()}`,
+      physW: sz.width,
+      physH: sz.height
+    });
+
+    circleShowFallbackTimer = setTimeout(showCircleWindowAtBounds, 350);
+  } catch (err) {
+    console.error('Failed to open Circle-to-Search overlay:', err);
+  } finally {
+    circleOpening = false;
+  }
+}
+
 function createPillWindow() {
   if (pillWindow && !pillWindow.isDestroyed()) return;
   const disp = screen.getPrimaryDisplay();
@@ -251,6 +390,12 @@ function createTray() {
       }
     },
     {
+      label: 'Circle to Search (Left Shift × 2)',
+      click: () => {
+        openCircleOverlay({ fromUi: false });
+      }
+    },
+    {
       label: 'Stop Speaking',
       click: () => {
         if (serverModule?.stopNativeAudio) {
@@ -320,6 +465,14 @@ ipcMain.on('pill-action', (_e, { action, payload } = {}) => {
   else if (action === 'rate') serverModule.setNativeSpeedRatio?.(payload?.rate, true);
 });
 
+ipcMain.on('circle-ready-show', () => {
+  showCircleWindowAtBounds();
+});
+
+ipcMain.on('circle-close', (_e, { stopAudio = true } = {}) => {
+  closeCircleOverlay({ stopAudio });
+});
+
 app.on('second-instance', () => {
   if (!mainWindow) {
     createWindow();
@@ -340,7 +493,8 @@ app.whenReady().then(() => {
     if (serverModule.setElectronHooks) {
       serverModule.setElectronHooks({
         captureScreen: fastCaptureToFile,
-        cropJpegBase64: fastCropToJpegBase64
+        cropJpegBase64: fastCropToJpegBase64,
+        cropCircleJpeg
       });
     }
     ensureMouseDaemon();
@@ -348,7 +502,14 @@ app.whenReady().then(() => {
     createWindow();
     createAudioWindow();
     createPillWindow();
+    createCircleWindow();
 
+    serverModule.serverEvents.on('circle_search', (opts) => {
+      openCircleOverlay({ fromUi: Boolean(opts?.fromUi) });
+    });
+    serverModule.serverEvents.on('circle_close', (opts) => {
+      closeCircleOverlay({ stopAudio: opts?.stopAudio !== false });
+    });
     serverModule.serverEvents.on('status', updatePillStatus);
     serverModule.serverEvents.on('audio_cmd', (cmd) => {
       if (cmd?.cmd === 'start') {
@@ -363,7 +524,7 @@ app.whenReady().then(() => {
     if (isHiddenStart && tray) {
       tray.displayBalloon({
         title: 'Sunoo is running',
-        content: 'Press Shift twice anywhere on your screen to read aloud.'
+        content: 'Right Shift × 2 to read screen · Left Shift × 2 for Circle to Search.'
       });
     }
   }).catch((err) => {
