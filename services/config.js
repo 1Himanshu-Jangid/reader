@@ -11,7 +11,7 @@ const DEFAULTS = {
   voice: 'en-IN-NeerjaNeural',
   speechSpeed: 1.05,
   speechRate: '+5%',
-  style: 'simple',
+  style: 'explain_lines',
   podcastMode: false,
   pagesPerChunk: 2,
   hotkeyEnabled: true,

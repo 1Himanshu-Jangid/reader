@@ -1,4 +1,6 @@
 const STYLE_PROMPTS = {
+  explain_lines:
+    'EXPLAIN LINE-BY-LINE MODE: Walk through what is written on the screen line by line from top to bottom. Do NOT just read difficult lines aloud or repeat heavy jargon—for each line or point, explain what it actually means in very simple, everyday words with a quick plain example when helpful. Speak directly like a helpful tutor teaching each line clearly, and never say meta phrases like "this screenshot shows".',
   simple:
     'Explain what is written on screen in very simple, clear, everyday words so anyone can understand immediately. Do not just read difficult sentences verbatim—translate complex ideas and technical terms into plain, easy spoken English with quick examples.',
   super_simple:
@@ -192,10 +194,12 @@ function buildScreenPrompt({
     : '';
 
   const basePrompt = isContinuation
-    ? `The screen just scrolled down to show more text. ${previousContext ? `Previous context: ${previousContext.slice(-350)}. ` : ''}Continue smoothly without repeating earlier content or saying hello. Explain ONLY the newly scrolled lines listed below without skipping any point.`
+    ? `The screen just scrolled down to show more text. ${previousContext ? `Previous context: ${previousContext.slice(-350)}. ` : ''}Continue smoothly without repeating earlier content or saying hello. ${style === 'explain_lines' ? 'Explain each of the newly scrolled lines below one by one in simple, everyday language without skipping any line.' : 'Explain ONLY the newly scrolled lines listed below without skipping any point.'}`
     : (customCommand && customCommand.trim()
       ? `Follow the user's command: "${customCommand.trim()}". Read and explain ONLY the main document, article, or content shown here in simple words. Ignore any app menus, browser chrome, sidebars, icons, or window borders.`
-      : 'Read and explain ONLY the main document, article, PDF page, or core content visible here in simple, easy-to-understand words while covering every point completely. Strictly ignore any UI navigation, sidebars, menus, tabs, buttons, or window borders.');
+      : (style === 'explain_lines'
+        ? 'Go through the main content lines below from top to bottom and explain what each line means in very simple, everyday language so it is effortless to understand. Cover every line/point without skipping, and strictly ignore any browser tabs, menus, sidebars, or window borders.'
+        : 'Read and explain ONLY the main document, article, PDF page, or core content visible here in simple, easy-to-understand words while covering every point completely. Strictly ignore any UI navigation, sidebars, menus, tabs, buttons, or window borders.'));
 
   return { systemInstruction, userPrompt: basePrompt + linesPreview };
 }
