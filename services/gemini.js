@@ -483,14 +483,16 @@ async function askFollowUp({ apiKey, model, contextText, question, style, langua
 }
 
 const CIRCLE_ACTION_PROMPTS = {
+  answer:
+    'CIRCLE TO ANSWER (DIRECT & BRIEF): Give ONLY the direct, exact answer in 1 to 3 short, clear sentences (ideally under 45 words). If it is a question, MCQ, error, word, button, or concept, state the direct answer right away with zero intro, zero filler, and do NOT over-explain.',
   explain:
-    'Look closely at what the user selected on their screen. Explain clearly what it is and what it means in very simple, everyday words with a quick helpful example when useful. Cover any text, formula, code, icon, diagram, chart, error, or image directly—never say "this image shows".',
+    'Explain simply in 2 to 4 plain, everyday sentences what is inside the selection and what it means. Never say "this image shows".',
   identify:
-    'Identify exactly what the user selected on their screen (object, app, person, logo, symbol, product, UI control, landmark, error, or concept). Tell the user clearly what it is, what it does, and the most useful facts about it.',
+    'Identify in 1 to 3 crisp sentences what the selected object, logo, person, error, or symbol is and what it does.',
   solve:
     'SOLVE MODE (MATH & CODE ONLY): Output ONLY the final solved math answer or clean working code—no greetings, no filler, no long explanations. If it is a MATH, physics, or MCQ problem: write at most 2 ultra-short equation lines only if multi-step and ALWAYS finish with a final line formatted strictly as "Answer: <exact final answer only>". If it is CODE, a programming question, or an error to fix: output ONLY the complete, ready-to-paste working code inside a single fenced code block (```language\n...\n```) with ZERO text before or after the code block.',
   translate:
-    'Translate and explain everything inside the selected area into natural, simple everyday Hindi mixed smoothly with clear technical terms if needed so it is effortless to understand.'
+    'Give the direct Hindi translation/meaning in 1 to 3 short, natural everyday Hindi sentences with zero filler.'
 };
 
 function extractCopyableSolveText(rawText) {
@@ -518,7 +520,7 @@ async function streamCircleSelection({
   imageBase64,
   imageMimeType = 'image/jpeg',
   ocrText = '',
-  action = 'explain',
+  action = 'answer',
   customQuestion = '',
   previousContext = '',
   style = 'explain_lines',
@@ -529,36 +531,49 @@ async function streamCircleSelection({
 }) {
   const trimmedQ = customQuestion ? customQuestion.trim() : '';
   const isSolveDirect = action === 'solve' && !trimmedQ;
+  const isAnswerDirect = (action === 'answer' || action === 'identify' || action === 'translate') && !trimmedQ;
   const effectiveLang = action === 'translate' ? 'hi-IN' : language;
   const actionRule = trimmedQ
-    ? `Answer the user's specific question directly about the selected screen region: "${trimmedQ}".`
-    : (CIRCLE_ACTION_PROMPTS[action] || CIRCLE_ACTION_PROMPTS.explain);
+    ? `Answer the user's specific question concisely and directly about the selected screen region: "${trimmedQ}".`
+    : (CIRCLE_ACTION_PROMPTS[action] || CIRCLE_ACTION_PROMPTS.answer);
 
-  const systemInstruction = isSolveDirect
-    ? [
-        'You are Sunoo Solver, a fast, exact math and code solver.',
-        actionRule,
-        'Strict rule: provide ONLY the math answer / code solution so the user can copy just the answer cleanly.'
-      ].join(' ')
-    : [
-        'You are Sunoo Circle-to-Search, an instant visual AI assistant on Windows.',
-        actionRule,
-        getStylePrompt(style === 'verbatim' ? 'simple' : style, effectiveLang),
-        SPOKEN_RULES,
-        'Keep your response crisp, focused strictly on the selection, and easy to both skim quickly and listen to.'
-      ].filter(Boolean).join(' ');
+  let systemInstruction;
+  if (isSolveDirect) {
+    systemInstruction = [
+      'You are Sunoo Solver, a fast, exact math and code solver.',
+      actionRule,
+      'Strict rule: provide ONLY the math answer / code solution so the user can copy just the answer cleanly.'
+    ].join(' ');
+  } else if (isAnswerDirect) {
+    systemInstruction = [
+      'You are Sunoo Circle-to-Answer on Windows.',
+      actionRule,
+      LANGUAGE_PROMPTS[effectiveLang] || '',
+      'Use clean spoken sentences without markdown bullets, asterisks, or meta phrases like "this image shows". Keep it fast and straight to the answer.'
+    ].filter(Boolean).join(' ');
+  } else {
+    systemInstruction = [
+      'You are Sunoo Circle-to-Search, a fast visual AI assistant on Windows.',
+      actionRule,
+      getStylePrompt(style === 'verbatim' ? 'simple' : style, effectiveLang),
+      SPOKEN_RULES
+    ].filter(Boolean).join(' ');
+  }
 
   const promptParts = [
-    previousContext ? `Earlier answer about this selection:\n${previousContext.slice(0, 1500)}\n` : '',
+    previousContext ? `Earlier answer about this selection:\n${previousContext.slice(0, 1200)}\n` : '',
     trimmedQ
       ? `User question: ${trimmedQ}`
       : (isSolveDirect
         ? 'Solve the math problem or write/fix the code shown in this selected area. Give ONLY the clean answer/code.'
-        : 'Explain/answer what is shown in this selected area from the user screen.'),
-    ocrText ? `\nReadable text inside selection:\n${ocrText.slice(0, 2500)}` : ''
+        : (action === 'explain'
+          ? 'Explain what is in this selected area simply.'
+          : 'Give the direct answer or meaning for what is shown in this selected area.')),
+    ocrText ? `\nReadable text inside selection:\n${ocrText.slice(0, 2000)}` : ''
   ].filter(Boolean).join('\n');
 
   let cursor = 0;
+  const minSentenceChars = isAnswerDirect ? 14 : 22;
   const fullText = await streamGeminiSse({
     apiKey,
     model,
@@ -567,7 +582,7 @@ async function streamCircleSelection({
       { text: promptParts },
       { inlineData: { mimeType: imageMimeType, data: imageBase64 } }
     ],
-    maxOutputTokens: 1600,
+    maxOutputTokens: isAnswerDirect ? 450 : 1200,
     signal,
     onDelta: (delta, fullSoFar) => {
       if (onDelta) onDelta(delta, fullSoFar);
@@ -575,7 +590,7 @@ async function streamCircleSelection({
         while (true) {
           const slice = fullSoFar.slice(cursor);
           const idx = slice.search(/[.?!।](?:\s|$)/);
-          if (idx === -1 || idx < 22) break;
+          if (idx === -1 || idx < minSentenceChars) break;
           const endPos = cursor + idx + 1;
           const sentence = fullSoFar.slice(cursor, endPos).trim();
           cursor = endPos;

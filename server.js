@@ -1347,7 +1347,7 @@ function cropCircleFallback(rect) {
 
 app.post('/api/circle/analyze', async (req, res) => {
   const body = req.body || {};
-  const action = String(body.action || 'explain');
+  const action = String(body.action || 'answer');
   const customQuestion = String(body.customQuestion || '').trim();
   const previousContext = String(body.previousContext || '').trim();
   const speak = body.speak !== false;
@@ -1399,16 +1399,8 @@ app.post('/api/circle/analyze', async (req, res) => {
       throw new Error('Could not crop the circled screen region.');
     }
 
-    const ocrPromise = fs.existsSync(CIRCLE_CROP_PATH)
-      ? Promise.race([
-          extractScreenOcr(CIRCLE_CROP_PATH),
-          new Promise(r => setTimeout(() => r(null), 900))
-        ])
-      : Promise.resolve(null);
-
-    const ocrData = await ocrPromise;
     if (abortCtrl.signal.aborted) return;
-    const ocrText = Array.isArray(ocrData?.lines) ? ocrData.lines.map(l => l.text).join('\n') : '';
+    const ocrText = '';
 
     currentSpeedRatio = cfg.speechSpeed || 1.05;
     const effectiveLang = action === 'translate' ? 'hi-IN' : cfg.language;

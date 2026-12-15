@@ -260,9 +260,7 @@ async function openCircleOverlay({ fromUi = false } = {}) {
     if (!matched || matched.thumbnail.isEmpty()) return;
 
     circleCapturedImage = matched.thumbnail;
-    const tempDir = path.dirname(CIRCLE_SCREEN_PATH);
-    if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
-    fs.writeFileSync(CIRCLE_SCREEN_PATH, matched.thumbnail.toJPEG(90));
+    const jpgBuf = matched.thumbnail.toJPEG(86);
 
     const win = createCircleWindow();
     if (win.webContents.isLoading()) {
@@ -275,13 +273,13 @@ async function openCircleOverlay({ fromUi = false } = {}) {
     const sz = matched.thumbnail.getSize();
     const cfg = loadConfig();
     win.webContents.send('circle-open', {
-      imageUrl: `${APP_URL}/circle-screen.jpg?t=${Date.now()}`,
+      imageUrl: `data:image/jpeg;base64,${jpgBuf.toString('base64')}`,
       physW: sz.width,
       physH: sz.height,
       circleShape: cfg.circleShape === 'circle' ? 'circle' : 'box'
     });
 
-    circleShowFallbackTimer = setTimeout(showCircleWindowAtBounds, 350);
+    circleShowFallbackTimer = setTimeout(showCircleWindowAtBounds, 200);
   } catch (err) {
     console.error('Failed to open Circle-to-Search overlay:', err);
   } finally {

@@ -453,8 +453,8 @@
     </div>
 
     <div class="chips-row" id="chipsRow">
-      <button type="button" class="action-chip active" data-action="explain">Explain</button>
-      <button type="button" class="action-chip" data-action="identify">What is this?</button>
+      <button type="button" class="action-chip active" data-action="answer">⚡ Answer</button>
+      <button type="button" class="action-chip" data-action="explain">Explain</button>
       <button type="button" class="action-chip" data-action="solve">Solve (Math / Code)</button>
       <button type="button" class="action-chip" data-action="translate">Hindi</button>
     </div>
@@ -502,10 +502,20 @@
     let sparkles = [];
     let activeRect = null;
     let speakEnabled = true;
-    let activeAction = 'explain';
+    let activeAction = 'answer';
     let lastAnswerText = '';
     let lastCopyText = '';
     let activeAbort = null;
+    let rafPending = false;
+
+    function scheduleRender() {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        renderOverlay();
+      });
+    }
 
     function applyShapeUi(shape, persist = false) {
       drawShape = shape === 'circle' ? 'circle' : 'box';
@@ -553,8 +563,9 @@
       activeRect = null;
       lastAnswerText = '';
       lastCopyText = '';
-      activeAction = 'explain';
-      updateChips('explain');
+      activeAction = 'answer';
+      updateChips('answer');
+      copyBtn.dataset.label = 'Copy';
       copyBtn.textContent = 'Copy';
       resultCard.classList.remove('visible');
       resultCard.style.width = '';
@@ -589,26 +600,26 @@
       grad.addColorStop(0.35, '#9b72cb');
       grad.addColorStop(0.7, '#d96570');
       grad.addColorStop(1, '#34a853');
+
+      // Fast multi-pass soft outer glow (avoids slow CPU shadowBlur during 60fps drag)
+      ctx.strokeStyle = 'rgba(96, 165, 250, 0.24)';
+      ctx.lineWidth = 9;
+      roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, showCorners ? 6 : 14);
+      ctx.stroke();
+
       ctx.strokeStyle = grad;
       ctx.lineWidth = 3;
-      ctx.shadowColor = 'rgba(66, 133, 244, 0.8)';
-      ctx.shadowBlur = 16;
       roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, showCorners ? 6 : 14);
       ctx.stroke();
 
       if (showCorners && rect.w > 24 && rect.h > 24) {
         const len = Math.min(14, rect.w / 3, rect.h / 3);
-        ctx.shadowBlur = 0;
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        // Top-left
         ctx.moveTo(rect.x, rect.y + len); ctx.lineTo(rect.x, rect.y); ctx.lineTo(rect.x + len, rect.y);
-        // Top-right
         ctx.moveTo(rect.x + rect.w - len, rect.y); ctx.lineTo(rect.x + rect.w, rect.y); ctx.lineTo(rect.x + rect.w, rect.y + len);
-        // Bottom-left
         ctx.moveTo(rect.x, rect.y + rect.h - len); ctx.lineTo(rect.x, rect.y + rect.h); ctx.lineTo(rect.x + len, rect.y + rect.h);
-        // Bottom-right
         ctx.moveTo(rect.x + rect.w - len, rect.y + rect.h); ctx.lineTo(rect.x + rect.w, rect.y + rect.h); ctx.lineTo(rect.x + rect.w, rect.y + rect.h - len);
         ctx.stroke();
       }
@@ -644,21 +655,27 @@
         strokeGrad.addColorStop(0.8, '#f472b6');
         strokeGrad.addColorStop(1, '#34d399');
 
-        ctx.strokeStyle = strokeGrad;
-        ctx.lineWidth = 5;
+        ctx.strokeStyle = 'rgba(138, 180, 248, 0.28)';
+        ctx.lineWidth = 11;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.shadowColor = 'rgba(138, 180, 248, 0.9)';
-        ctx.shadowBlur = 18;
 
-        ctx.beginPath();
-        ctx.moveTo(points[0].x, points[0].y);
-        for (let i = 1; i < points.length - 1; i++) {
-          const midX = (points[i].x + points[i + 1].x) / 2;
-          const midY = (points[i].y + points[i + 1].y) / 2;
-          ctx.quadraticCurveTo(points[i].x, points[i].y, midX, midY);
-        }
-        ctx.lineTo(points[points.length - 1].x, points[points.length - 1].y);
+        const traceCurve = () => {
+          ctx.beginPath();
+          ctx.moveTo(points[0].x, points[0].y);
+          for (let i = 1; i < points.length - 1; i++) {
+            const midX = (points[i].x + points[i + 1].x) / 2;
+            const midY = (points[i].y + points[i + 1].y) / 2;
+            ctx.quadraticCurveTo(points[i].x, points[i].y, midX, midY);
+          }
+          ctx.lineTo(points[points.length - 1].x, points[points.length - 1].y);
+        };
+
+        traceCurve();
+        ctx.stroke();
+        ctx.strokeStyle = strokeGrad;
+        ctx.lineWidth = 4.5;
+        traceCurve();
         ctx.stroke();
         ctx.restore();
 
@@ -857,8 +874,8 @@
       copyBtn.dataset.label = initCopyLabel;
       copyBtn.textContent = initCopyLabel;
       resultCard.classList.add('visible');
-      cardStatusSub.textContent = customQuestion ? 'Answering follow-up...' : (action === 'solve' ? 'Solving...' : 'Thinking with Gemini...');
-      answerBody.innerHTML = '<span class="thinking-dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span> Analyzing selection...</span>';
+      cardStatusSub.textContent = customQuestion ? 'Answering...' : (action === 'solve' ? 'Solving...' : 'Finding answer...');
+      answerBody.innerHTML = '<span class="thinking-dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span> Getting answer...</span>';
       hintLabel.textContent = 'Select anywhere else for a new search · Esc to close';
       circleAskSend.disabled = true;
 
@@ -969,21 +986,21 @@
       }
 
       canvas.setPointerCapture(e.pointerId);
-      renderOverlay();
+      scheduleRender();
     });
 
     canvas.addEventListener('pointermove', (e) => {
       if (!drawing) return;
       if (drawShape === 'box') {
         boxCurrent = { x: e.clientX, y: e.clientY };
-        renderOverlay();
+        scheduleRender();
         return;
       }
 
       const last = points[points.length - 1];
       const dx = e.clientX - last.x;
       const dy = e.clientY - last.y;
-      if (dx * dx + dy * dy < 9) return;
+      if (dx * dx + dy * dy < 6) return;
       points.push({ x: e.clientX, y: e.clientY });
 
       if (points.length % 3 === 0) {
@@ -997,7 +1014,7 @@
         });
         if (sparkles.length > 26) sparkles.shift();
       }
-      renderOverlay();
+      scheduleRender();
     });
 
     function finishStroke() {
