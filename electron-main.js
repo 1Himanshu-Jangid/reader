@@ -279,7 +279,7 @@ async function openCircleOverlay({ fromUi = false } = {}) {
       circleShape: cfg.circleShape === 'circle' ? 'circle' : 'box'
     });
 
-    circleShowFallbackTimer = setTimeout(showCircleWindowAtBounds, 200);
+    circleShowFallbackTimer = setTimeout(showCircleWindowAtBounds, 300);
   } catch (err) {
     console.error('Failed to open Circle-to-Search overlay:', err);
   } finally {

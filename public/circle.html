@@ -17,6 +17,7 @@
       overflow: hidden;
       background: #0b0f1a;
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
     }
 
     #screenImg {
@@ -36,6 +37,12 @@
       height: 100vh;
       cursor: crosshair;
       z-index: 2;
+      opacity: 0;
+      transition: opacity 150ms ease-out;
+    }
+
+    body.overlay-ready #drawCanvas {
+      opacity: 1;
     }
 
     .gemini-aura {
@@ -43,60 +50,81 @@
       inset: 0;
       pointer-events: none;
       z-index: 3;
+      opacity: 0;
+      transition: opacity 200ms ease-out;
       box-shadow:
-        inset 0 0 36px rgba(66, 133, 244, 0.52),
-        inset 0 0 72px rgba(155, 114, 203, 0.34),
-        inset 0 0 110px rgba(217, 101, 112, 0.22);
-      border: 2.5px solid rgba(138, 180, 248, 0.65);
-      animation: auraPulse 2.6s ease-in-out infinite alternate;
+        inset 0 0 32px rgba(66, 133, 244, 0.48),
+        inset 0 0 74px rgba(155, 114, 203, 0.28),
+        inset 0 0 110px rgba(217, 101, 112, 0.16);
+      border: 2px solid rgba(138, 180, 248, 0.55);
+      animation: auraPulse 2.8s ease-in-out infinite alternate;
+    }
+
+    body.overlay-ready .gemini-aura {
+      opacity: 1;
     }
 
     @keyframes auraPulse {
       0% {
         box-shadow:
-          inset 0 0 28px rgba(66, 133, 244, 0.45),
-          inset 0 0 64px rgba(155, 114, 203, 0.28),
-          inset 0 0 96px rgba(52, 168, 83, 0.16);
+          inset 0 0 26px rgba(66, 133, 244, 0.42),
+          inset 0 0 60px rgba(155, 114, 203, 0.24),
+          inset 0 0 90px rgba(52, 168, 83, 0.14);
       }
       100% {
         box-shadow:
-          inset 0 0 44px rgba(155, 114, 203, 0.56),
-          inset 0 0 88px rgba(217, 101, 112, 0.34),
-          inset 0 0 120px rgba(66, 133, 244, 0.26);
+          inset 0 0 42px rgba(155, 114, 203, 0.54),
+          inset 0 0 84px rgba(217, 101, 112, 0.30),
+          inset 0 0 116px rgba(66, 133, 244, 0.24);
       }
     }
 
-    /* Top floating pill bar */
+    /* Top frosted glass capsule */
     #topBar {
       position: fixed;
       top: 16px;
       left: 50%;
-      transform: translateX(-50%);
+      transform: translateX(-50%) translateY(-8px);
+      opacity: 0;
       z-index: 10;
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 7px 12px 7px 14px;
+      padding: 6px 10px 6px 12px;
       border-radius: 999px;
-      background: rgba(16, 20, 32, 0.86);
-      backdrop-filter: blur(18px);
+      background: rgba(15, 18, 28, 0.78);
+      backdrop-filter: blur(24px) saturate(170%);
       border: 1px solid rgba(255, 255, 255, 0.16);
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+      box-shadow:
+        0 12px 34px rgba(0, 0, 0, 0.42),
+        0 1px 0 rgba(255, 255, 255, 0.14) inset;
       color: #f4f6fb;
-      font-size: 13px;
+      font-size: 12.5px;
       font-weight: 500;
       white-space: nowrap;
+      transition: transform 200ms cubic-bezier(0.2, 0.9, 0.2, 1), opacity 180ms ease-out;
+    }
+
+    body.overlay-ready #topBar {
+      transform: translateX(-50%) translateY(0);
+      opacity: 1;
     }
 
     .gemini-spark {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      width: 22px;
-      height: 22px;
+      width: 24px;
+      height: 24px;
       border-radius: 50%;
       background: linear-gradient(135deg, #4285f4, #9b72cb, #d96570);
+      box-shadow: 0 2px 10px rgba(66, 133, 244, 0.4);
       flex-shrink: 0;
+    }
+
+    #hintLabel {
+      color: rgba(244, 246, 251, 0.9);
+      padding-right: 2px;
     }
 
     .shape-switch {
@@ -111,68 +139,80 @@
       border: none;
       border-radius: 999px;
       background: transparent;
-      color: #cfd6e6;
+      color: rgba(235, 240, 250, 0.72);
       padding: 4px 10px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
-      transition: all 140ms ease;
+      transition: background 140ms ease, color 140ms ease, transform 100ms ease;
+    }
+
+    .shape-btn:hover {
+      color: #ffffff;
     }
 
     .shape-btn.active {
       background: linear-gradient(135deg, #4285f4, #7b4ce2);
       color: #ffffff;
-      box-shadow: 0 2px 6px rgba(66, 133, 244, 0.35);
+      box-shadow: 0 2px 8px rgba(66, 133, 244, 0.36);
     }
 
     .top-btn {
       border: none;
       border-radius: 999px;
       background: rgba(255, 255, 255, 0.1);
-      color: #e8ecf5;
-      padding: 4px 10px;
+      color: #eef2fa;
+      padding: 5px 10px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 4px;
-      transition: background 140ms ease;
+      gap: 5px;
+      transition: background 140ms ease, transform 100ms ease;
     }
 
     .top-btn:hover {
       background: rgba(255, 255, 255, 0.22);
     }
 
-    .top-close {
-      width: 26px;
-      height: 26px;
-      padding: 0;
-      justify-content: center;
-      font-size: 14px;
+    .top-btn:active,
+    .shape-btn:active,
+    .icon-btn:active,
+    .action-chip:active {
+      transform: scale(0.96);
     }
 
-    /* Larger, easy-to-read Gemini Result Card */
+    .top-close {
+      width: 27px;
+      height: 27px;
+      padding: 0;
+      justify-content: center;
+      font-size: 13px;
+    }
+
+    /* Sleek Gemini Answer Card */
     #resultCard {
       position: fixed;
       z-index: 12;
-      width: min(580px, calc(100vw - 40px));
+      width: min(560px, calc(100vw - 40px));
       min-width: 340px;
-      min-height: 240px;
-      max-height: min(640px, calc(100vh - 84px));
+      min-height: 230px;
+      max-height: min(620px, calc(100vh - 84px));
       display: none;
       flex-direction: column;
-      border-radius: 20px;
-      background: rgba(255, 255, 255, 0.97);
-      backdrop-filter: blur(22px);
-      border: 1.5px solid rgba(66, 133, 244, 0.38);
+      border-radius: 22px;
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(28px) saturate(185%);
+      border: 1px solid rgba(66, 133, 244, 0.3);
       box-shadow:
-        0 22px 60px rgba(8, 12, 26, 0.48),
-        0 0 0 1px rgba(255, 255, 255, 0.5) inset;
-      color: #1d1d1f;
+        0 26px 68px rgba(8, 12, 28, 0.42),
+        0 4px 16px rgba(66, 133, 244, 0.12),
+        0 0 0 1px rgba(255, 255, 255, 0.65) inset;
+      color: #16181d;
       overflow: hidden;
       resize: both;
-      animation: cardPop 180ms cubic-bezier(0.2, 0.9, 0.2, 1);
+      animation: cardPop 200ms cubic-bezier(0.2, 0.9, 0.2, 1);
     }
 
     #resultCard.visible {
@@ -182,7 +222,7 @@
     @keyframes cardPop {
       from {
         opacity: 0;
-        transform: translateY(8px) scale(0.97);
+        transform: translateY(10px) scale(0.965);
       }
       to {
         opacity: 1;
@@ -194,21 +234,34 @@
       display: flex;
       align-items: center;
       gap: 11px;
-      padding: 12px 15px 10px;
-      border-bottom: 1px solid rgba(0, 0, 0, 0.065);
+      padding: 13px 15px 11px;
+      border-bottom: 1px solid rgba(15, 23, 42, 0.06);
       cursor: move;
       flex-shrink: 0;
     }
 
     #cropThumb {
-      width: 38px;
-      height: 38px;
-      border-radius: 9px;
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
       object-fit: cover;
-      border: 1px solid rgba(0, 0, 0, 0.1);
-      background: #eceff5;
+      border: 1px solid rgba(15, 23, 42, 0.1);
+      background: #eef1f6;
       flex-shrink: 0;
       display: none;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    }
+
+    .card-spark-badge {
+      width: 30px;
+      height: 30px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #4285f4, #9b72cb, #d96570);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      box-shadow: 0 3px 10px rgba(66, 133, 244, 0.28);
     }
 
     .card-title-wrap {
@@ -219,7 +272,8 @@
     .card-title {
       font-size: 14.5px;
       font-weight: 700;
-      background: linear-gradient(90deg, #1a73e8, #8e44ad, #d9534f);
+      letter-spacing: -0.015em;
+      background: linear-gradient(90deg, #1a73e8, #7c3aed, #db2777);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
       line-height: 1.25;
@@ -227,7 +281,7 @@
 
     .card-sub {
       font-size: 11.5px;
-      color: #6e6e73;
+      color: #6b7280;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -241,22 +295,23 @@
 
     .icon-btn {
       border: none;
-      background: #f2f3f7;
-      color: #2f3138;
-      border-radius: 9px;
-      height: 30px;
-      padding: 0 10px;
+      background: #f2f4f8;
+      color: #2f333d;
+      border-radius: 10px;
+      height: 31px;
+      padding: 0 11px;
       font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: background 120ms ease;
+      gap: 4px;
+      transition: background 130ms ease, color 130ms ease, transform 100ms ease;
     }
 
     .icon-btn:hover {
-      background: #e2e6f0;
+      background: #e5e9f2;
     }
 
     .icon-btn-accent {
@@ -268,52 +323,68 @@
       background: rgba(26, 115, 232, 0.2);
     }
 
+    .icon-btn-copied {
+      background: rgba(52, 199, 89, 0.16) !important;
+      color: #137333 !important;
+    }
+
     .chips-row {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       padding: 9px 15px;
-      background: #f8f9fc;
-      border-bottom: 1px solid rgba(0, 0, 0, 0.05);
+      background: #f6f8fc;
+      border-bottom: 1px solid rgba(15, 23, 42, 0.05);
       overflow-x: auto;
       flex-shrink: 0;
     }
 
     .action-chip {
-      border: 1px solid rgba(0, 0, 0, 0.09);
+      border: 1px solid rgba(15, 23, 42, 0.08);
       background: #ffffff;
-      color: #2c2c32;
+      color: #374151;
       border-radius: 999px;
-      padding: 6px 13px;
+      padding: 5.5px 13px;
       font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
-      transition: all 130ms ease;
+      transition: all 140ms ease;
     }
 
     .action-chip:hover {
-      border-color: #4285f4;
+      border-color: rgba(66, 133, 244, 0.5);
       color: #1a73e8;
+      background: #f9fbff;
     }
 
     .action-chip.active {
       background: linear-gradient(135deg, #1a73e8, #7b4ce2);
       color: #ffffff;
       border-color: transparent;
-      box-shadow: 0 2px 8px rgba(26, 115, 232, 0.25);
+      box-shadow: 0 3px 10px rgba(26, 115, 232, 0.28);
     }
 
     #answerBody {
       flex: 1;
-      padding: 16px 18px;
+      padding: 18px 20px;
       overflow-y: auto;
-      font-size: 15.5px;
-      line-height: 1.65;
-      color: #1d1d1f;
+      font-size: 16px;
+      line-height: 1.66;
+      letter-spacing: -0.008em;
+      color: #16181d;
       user-select: text;
       min-height: 120px;
       word-break: break-word;
+    }
+
+    #answerBody::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    #answerBody::-webkit-scrollbar-thumb {
+      background: rgba(15, 23, 42, 0.16);
+      border-radius: 999px;
     }
 
     .prose-block {
@@ -322,24 +393,26 @@
 
     .prose-block strong.ans-badge {
       display: inline-block;
-      margin-top: 6px;
-      padding: 3px 10px;
-      border-radius: 8px;
-      background: rgba(52, 199, 89, 0.14);
-      color: #137333;
+      margin-top: 8px;
+      padding: 5px 12px;
+      border-radius: 10px;
+      background: rgba(52, 199, 89, 0.15);
+      border: 1px solid rgba(52, 199, 89, 0.28);
+      color: #0d652d;
       font-weight: 700;
-      font-size: 15.5px;
+      font-size: 16px;
     }
 
     pre.code-box {
-      margin: 8px 0;
-      padding: 12px 14px;
-      border-radius: 12px;
-      background: #141923;
-      color: #e6edf7;
+      margin: 6px 0;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: #0f172a;
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.08);
       font-family: "Cascadia Code", Consolas, "Courier New", monospace;
       font-size: 13.5px;
-      line-height: 1.5;
+      line-height: 1.55;
       overflow-x: auto;
       user-select: text;
     }
@@ -349,56 +422,58 @@
       font-family: inherit;
     }
 
-    .thinking-dots {
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      color: #5f6368;
-      font-weight: 500;
+    /* Smooth Gemini shimmer skeleton while answering */
+    .shimmer-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 2px 0;
     }
 
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: #4285f4;
-      animation: bounce 1.1s infinite ease-in-out;
+    .shimmer-bar {
+      height: 14px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #eef2ff 0%, #e0e7ff 35%, #f3e8ff 65%, #eef2ff 100%);
+      background-size: 220% 100%;
+      animation: shimmerSlide 1.2s ease-in-out infinite;
     }
 
-    .dot:nth-child(2) { background: #9b72cb; animation-delay: 0.16s; }
-    .dot:nth-child(3) { background: #d96570; animation-delay: 0.32s; }
+    .shimmer-bar.w1 { width: 92%; }
+    .shimmer-bar.w2 { width: 76%; }
+    .shimmer-bar.w3 { width: 48%; }
 
-    @keyframes bounce {
-      0%, 80%, 100% { transform: scale(0.65); opacity: 0.5; }
-      40% { transform: scale(1.1); opacity: 1; }
+    @keyframes shimmerSlide {
+      0% { background-position: 180% 0; }
+      100% { background-position: -40% 0; }
     }
 
     .ask-row {
       display: flex;
       align-items: center;
       gap: 8px;
-      padding: 10px 14px 12px;
-      border-top: 1px solid rgba(0, 0, 0, 0.065);
-      background: #ffffff;
+      padding: 11px 14px 13px;
+      border-top: 1px solid rgba(15, 23, 42, 0.06);
+      background: rgba(255, 255, 255, 0.9);
       flex-shrink: 0;
     }
 
     #circleAskInput {
       flex: 1;
-      border: 1px solid rgba(0, 0, 0, 0.14);
+      border: 1px solid rgba(15, 23, 42, 0.12);
       border-radius: 999px;
-      padding: 10px 15px;
+      padding: 10px 16px;
       font-size: 14px;
       outline: none;
       user-select: text;
-      background: #f5f6fa;
-      color: #1d1d1f;
+      background: #f3f5fa;
+      color: #16181d;
+      transition: background 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
     }
 
     #circleAskInput:focus {
       background: #ffffff;
       border-color: #4285f4;
-      box-shadow: 0 0 0 3px rgba(66, 133, 244, 0.14);
+      box-shadow: 0 0 0 3.5px rgba(66, 133, 244, 0.16);
     }
 
     #circleAskSend {
@@ -412,6 +487,12 @@
       font-weight: 700;
       cursor: pointer;
       flex-shrink: 0;
+      box-shadow: 0 3px 10px rgba(26, 115, 232, 0.28);
+      transition: transform 100ms ease, opacity 120ms ease;
+    }
+
+    #circleAskSend:active {
+      transform: scale(0.94);
     }
 
     #circleAskSend:disabled {
@@ -434,20 +515,23 @@
       <button type="button" class="shape-btn active" data-shape="box">⬜ Box</button>
       <button type="button" class="shape-btn" data-shape="circle">◯ Circle</button>
     </div>
-    <button id="muteToggleBtn" class="top-btn" type="button" title="Toggle voice">🔊 Voice On</button>
+    <button id="muteToggleBtn" class="top-btn" type="button" title="Toggle voice">🔊 On</button>
     <button id="topCloseBtn" class="top-btn top-close" type="button" title="Close (Esc)">✕</button>
   </div>
 
   <div id="resultCard">
     <div class="card-header" id="cardDragHandle">
       <img id="cropThumb" alt="" />
+      <span class="card-spark-badge" id="cardSparkBadge">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="#fff"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"/></svg>
+      </span>
       <div class="card-title-wrap">
-        <div class="card-title">Gemini Screen Search</div>
-        <div class="card-sub" id="cardStatusSub">Analyzing selection...</div>
+        <div class="card-title">Sunoo Answer</div>
+        <div class="card-sub" id="cardStatusSub">Finding answer...</div>
       </div>
       <div class="card-actions">
         <button id="copyBtn" class="icon-btn icon-btn-accent" type="button" title="Copy answer">Copy</button>
-        <button id="bgBtn" class="icon-btn" type="button" title="Close overlay & keep listening">↗ Bg</button>
+        <button id="bgBtn" class="icon-btn" type="button" title="Close overlay & keep listening">↗ Listen</button>
         <button id="cardCloseBtn" class="icon-btn" type="button" title="Close & stop (Esc)">✕</button>
       </div>
     </div>
@@ -462,7 +546,7 @@
     <div id="answerBody"></div>
 
     <form id="circleAskForm" class="ask-row">
-      <input id="circleAskInput" type="text" placeholder="Ask anything about what you selected..." />
+      <input id="circleAskInput" type="text" placeholder="Ask a follow-up about this selection..." />
       <button id="circleAskSend" type="submit" title="Ask">↑</button>
     </form>
   </div>
@@ -479,6 +563,7 @@
     const resultCard = document.getElementById('resultCard');
     const cardDragHandle = document.getElementById('cardDragHandle');
     const cropThumb = document.getElementById('cropThumb');
+    const cardSparkBadge = document.getElementById('cardSparkBadge');
     const cardStatusSub = document.getElementById('cardStatusSub');
     const copyBtn = document.getElementById('copyBtn');
     const bgBtn = document.getElementById('bgBtn');
@@ -506,15 +591,25 @@
     let lastAnswerText = '';
     let lastCopyText = '';
     let activeAbort = null;
-    let rafPending = false;
 
-    function scheduleRender() {
-      if (rafPending) return;
-      rafPending = true;
-      requestAnimationFrame(() => {
-        rafPending = false;
-        renderOverlay();
-      });
+    // 60fps canvas animation state
+    let rafRunning = false;
+    let currentDim = 0.2;
+    let targetDim = 0.2;
+    let pulseStartMs = 0;
+
+    function startRenderLoop() {
+      if (rafRunning) return;
+      rafRunning = true;
+      const tick = (now) => {
+        const alive = renderOverlay(now);
+        if (alive) {
+          requestAnimationFrame(tick);
+        } else {
+          rafRunning = false;
+        }
+      };
+      requestAnimationFrame(tick);
     }
 
     function applyShapeUi(shape, persist = false) {
@@ -547,7 +642,7 @@
       canvas.width = Math.round(viewW * dpr);
       canvas.height = Math.round(viewH * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      renderOverlay();
+      startRenderLoop();
     }
 
     function resetState() {
@@ -561,21 +656,26 @@
       points = [];
       sparkles = [];
       activeRect = null;
+      currentDim = 0.14;
+      targetDim = 0.2;
+      pulseStartMs = 0;
       lastAnswerText = '';
       lastCopyText = '';
       activeAction = 'answer';
       updateChips('answer');
       copyBtn.dataset.label = 'Copy';
       copyBtn.textContent = 'Copy';
+      copyBtn.classList.remove('icon-btn-copied');
       resultCard.classList.remove('visible');
       resultCard.style.width = '';
       resultCard.style.height = '';
       cropThumb.style.display = 'none';
       cropThumb.src = '';
+      cardSparkBadge.style.display = 'inline-flex';
       answerBody.innerHTML = '';
       circleAskInput.value = '';
       applyShapeUi(drawShape, false);
-      renderOverlay();
+      startRenderLoop();
     }
 
     function getLiveBoxRect() {
@@ -587,10 +687,29 @@
       return { x, y, w, h };
     }
 
-    function drawSpotlightBox(rect, showCorners = false) {
+    function drawDimensionPill(rect) {
+      const label = `${Math.round(rect.w)} × ${Math.round(rect.h)}`;
+      ctx.save();
+      ctx.font = '600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const tw = ctx.measureText(label).width;
+      const pw = tw + 14;
+      const ph = 22;
+      const px = Math.min(viewW - pw - 8, Math.max(8, rect.x + rect.w - pw));
+      const py = rect.y + rect.h + 8 + ph < viewH ? rect.y + rect.h + 8 : Math.max(8, rect.y - ph - 8);
+      ctx.fillStyle = 'rgba(15, 18, 28, 0.82)';
+      roundRectPath(ctx, px, py, pw, ph, 999);
+      ctx.fill();
+      ctx.fillStyle = '#e8eefc';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, px + 7, py + ph / 2);
+      ctx.restore();
+    }
+
+    function drawSpotlightBox(rect, showCorners = false, pulseT = 0) {
+      const r = showCorners ? 10 : 14;
       ctx.save();
       ctx.globalCompositeOperation = 'destination-out';
-      roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, showCorners ? 6 : 14);
+      roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, r);
       ctx.fill();
       ctx.restore();
 
@@ -601,21 +720,30 @@
       grad.addColorStop(0.7, '#d96570');
       grad.addColorStop(1, '#34a853');
 
-      // Fast multi-pass soft outer glow (avoids slow CPU shadowBlur during 60fps drag)
+      if (pulseT > 0 && pulseT < 1) {
+        const expand = pulseT * 16;
+        const alpha = (1 - pulseT) * 0.45;
+        ctx.strokeStyle = `rgba(96, 165, 250, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = 4;
+        roundRectPath(ctx, rect.x - expand, rect.y - expand, rect.w + expand * 2, rect.h + expand * 2, r + expand * 0.5);
+        ctx.stroke();
+      }
+
       ctx.strokeStyle = 'rgba(96, 165, 250, 0.24)';
-      ctx.lineWidth = 9;
-      roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, showCorners ? 6 : 14);
+      ctx.lineWidth = 8;
+      roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, r);
       ctx.stroke();
 
       ctx.strokeStyle = grad;
-      ctx.lineWidth = 3;
-      roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, showCorners ? 6 : 14);
+      ctx.lineWidth = 2.6;
+      roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, r);
       ctx.stroke();
 
-      if (showCorners && rect.w > 24 && rect.h > 24) {
+      if (showCorners && rect.w > 26 && rect.h > 26) {
         const len = Math.min(14, rect.w / 3, rect.h / 3);
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 2.8;
+        ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(rect.x, rect.y + len); ctx.lineTo(rect.x, rect.y); ctx.lineTo(rect.x + len, rect.y);
         ctx.moveTo(rect.x + rect.w - len, rect.y); ctx.lineTo(rect.x + rect.w, rect.y); ctx.lineTo(rect.x + rect.w, rect.y + len);
@@ -626,18 +754,29 @@
       ctx.restore();
     }
 
-    function renderOverlay() {
+    function renderOverlay(now = performance.now()) {
       ctx.clearRect(0, 0, viewW, viewH);
 
       const liveBox = drawing && drawShape === 'box' ? getLiveBoxRect() : null;
       const hasSpotlight = Boolean(activeRect || (liveBox && liveBox.w > 4 && liveBox.h > 4));
-      ctx.fillStyle = hasSpotlight ? 'rgba(8, 12, 24, 0.48)' : 'rgba(8, 12, 24, 0.24)';
+      targetDim = hasSpotlight ? 0.46 : 0.2;
+      currentDim += (targetDim - currentDim) * 0.28;
+      if (Math.abs(targetDim - currentDim) < 0.004) currentDim = targetDim;
+
+      ctx.fillStyle = `rgba(8, 12, 24, ${currentDim.toFixed(3)})`;
       ctx.fillRect(0, 0, viewW, viewH);
 
+      let pulseT = 0;
+      if (pulseStartMs > 0) {
+        pulseT = Math.min(1, (now - pulseStartMs) / 340);
+        if (pulseT >= 1) pulseStartMs = 0;
+      }
+
       if (activeRect) {
-        drawSpotlightBox(activeRect, drawShape === 'box');
+        drawSpotlightBox(activeRect, drawShape === 'box', pulseT);
       } else if (liveBox && liveBox.w > 4 && liveBox.h > 4) {
-        drawSpotlightBox(liveBox, true);
+        drawSpotlightBox(liveBox, true, 0);
+        drawDimensionPill(liveBox);
       }
 
       if (drawShape === 'circle' && points.length > 1) {
@@ -655,11 +794,6 @@
         strokeGrad.addColorStop(0.8, '#f472b6');
         strokeGrad.addColorStop(1, '#34d399');
 
-        ctx.strokeStyle = 'rgba(138, 180, 248, 0.28)';
-        ctx.lineWidth = 11;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-
         const traceCurve = () => {
           ctx.beginPath();
           ctx.moveTo(points[0].x, points[0].y);
@@ -671,15 +805,29 @@
           ctx.lineTo(points[points.length - 1].x, points[points.length - 1].y);
         };
 
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = 'rgba(138, 180, 248, 0.28)';
+        ctx.lineWidth = 11;
         traceCurve();
         ctx.stroke();
+
         ctx.strokeStyle = strokeGrad;
         ctx.lineWidth = 4.5;
         traceCurve();
         ctx.stroke();
         ctx.restore();
+      }
 
-        for (const sp of sparkles) {
+      if (sparkles.length > 0) {
+        for (let i = sparkles.length - 1; i >= 0; i--) {
+          const sp = sparkles[i];
+          sp.y += sp.vy;
+          sp.alpha *= 0.92;
+          if (sp.alpha < 0.05) {
+            sparkles.splice(i, 1);
+            continue;
+          }
           ctx.save();
           ctx.fillStyle = sp.color;
           ctx.globalAlpha = sp.alpha;
@@ -689,6 +837,12 @@
           ctx.restore();
         }
       }
+
+      const stillAnimating =
+        Math.abs(targetDim - currentDim) >= 0.004 ||
+        pulseStartMs > 0 ||
+        sparkles.length > 0;
+      return stillAnimating;
     }
 
     function roundRectPath(c, x, y, w, h, r) {
@@ -759,8 +913,8 @@
     }
 
     function positionCardNearRect(rect) {
-      const cardW = Math.min(580, viewW - 40);
-      const estH = Math.min(430, viewH - 110);
+      const cardW = Math.min(560, viewW - 40);
+      const estH = Math.min(360, viewH - 110);
       const margin = 18;
 
       let left = rect.x;
@@ -786,6 +940,18 @@
       resultCard.style.top = `${Math.round(top)}px`;
     }
 
+    function clampCardToViewport() {
+      if (!resultCard.classList.contains('visible')) return;
+      const r = resultCard.getBoundingClientRect();
+      const margin = 12;
+      let nextL = r.left;
+      let nextT = r.top;
+      if (r.right > viewW - margin) nextL = Math.max(margin, viewW - r.width - margin);
+      if (r.bottom > viewH - margin) nextT = Math.max(64, viewH - r.height - margin);
+      if (nextL !== r.left) resultCard.style.left = `${Math.round(nextL)}px`;
+      if (nextT !== r.top) resultCard.style.top = `${Math.round(nextT)}px`;
+    }
+
     function escapeHtml(s) {
       return String(s)
         .replace(/&/g, '&amp;')
@@ -809,7 +975,6 @@
       }
 
       if (lastIdx < src.length) {
-        // Also handle an unclosed ``` while still streaming
         const tail = src.slice(lastIdx);
         const openFence = tail.match(/^([\s\S]*?)```[^\n`]*\n([\s\S]*)$/);
         if (openFence) {
@@ -846,6 +1011,7 @@
         }
       }
       answerBody.scrollTop = answerBody.scrollHeight;
+      clampCardToViewport();
     }
 
     function updateChips(action) {
@@ -870,12 +1036,14 @@
 
       lastAnswerText = '';
       lastCopyText = '';
+      copyBtn.classList.remove('icon-btn-copied');
       const initCopyLabel = action === 'solve' && !customQuestion ? 'Copy Answer' : 'Copy';
       copyBtn.dataset.label = initCopyLabel;
       copyBtn.textContent = initCopyLabel;
+
       resultCard.classList.add('visible');
       cardStatusSub.textContent = customQuestion ? 'Answering...' : (action === 'solve' ? 'Solving...' : 'Finding answer...');
-      answerBody.innerHTML = '<span class="thinking-dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span> Getting answer...</span>';
+      answerBody.innerHTML = '<div class="shimmer-wrap"><div class="shimmer-bar w1"></div><div class="shimmer-bar w2"></div><div class="shimmer-bar w3"></div></div>';
       hintLabel.textContent = 'Select anywhere else for a new search · Esc to close';
       circleAskSend.disabled = true;
 
@@ -932,7 +1100,7 @@
                 renderFormattedAnswer(accText, action === 'solve' && !customQuestion);
                 cardStatusSub.textContent = action === 'solve'
                   ? 'Solving math / code...'
-                  : (speakEnabled ? 'Speaking & streaming...' : 'Streaming answer...');
+                  : (speakEnabled ? 'Speaking & answering...' : 'Answering...');
               } else if (currentEvent === 'done') {
                 lastAnswerText = data.text || accText;
                 lastCopyText = data.copyText || lastAnswerText;
@@ -944,8 +1112,11 @@
                 copyBtn.textContent = doneCopyLabel;
                 cardStatusSub.textContent = data.item?.subtitle || 'Ready';
                 if (data.cropUrl) {
+                  cropThumb.onload = () => {
+                    cropThumb.style.display = 'block';
+                    cardSparkBadge.style.display = 'none';
+                  };
                   cropThumb.src = API + data.cropUrl;
-                  cropThumb.style.display = 'block';
                 }
               } else if (currentEvent === 'error') {
                 answerBody.textContent = data.error || 'Failed to analyze selection.';
@@ -968,6 +1139,7 @@
       if (e.button !== 0) return;
       drawing = true;
       activeRect = null;
+      pulseStartMs = 0;
       resultCard.classList.remove('visible');
       if (activeAbort) {
         try { activeAbort.abort(); } catch (_) {}
@@ -986,14 +1158,14 @@
       }
 
       canvas.setPointerCapture(e.pointerId);
-      scheduleRender();
+      startRenderLoop();
     });
 
     canvas.addEventListener('pointermove', (e) => {
       if (!drawing) return;
       if (drawShape === 'box') {
         boxCurrent = { x: e.clientX, y: e.clientY };
-        scheduleRender();
+        startRenderLoop();
         return;
       }
 
@@ -1003,18 +1175,19 @@
       if (dx * dx + dy * dy < 6) return;
       points.push({ x: e.clientX, y: e.clientY });
 
-      if (points.length % 3 === 0) {
+      if (points.length % 2 === 0) {
         const palette = ['#60a5fa', '#c084fc', '#f472b6', '#34d399'];
         sparkles.push({
-          x: e.clientX + (Math.random() - 0.5) * 18,
-          y: e.clientY + (Math.random() - 0.5) * 18,
-          r: 1.5 + Math.random() * 2,
-          alpha: 0.85,
+          x: e.clientX + (Math.random() - 0.5) * 16,
+          y: e.clientY + (Math.random() - 0.5) * 16,
+          vy: -0.35 - Math.random() * 0.45,
+          r: 1.5 + Math.random() * 2.2,
+          alpha: 0.9,
           color: palette[sparkles.length % palette.length]
         });
-        if (sparkles.length > 26) sparkles.shift();
+        if (sparkles.length > 28) sparkles.shift();
       }
-      scheduleRender();
+      startRenderLoop();
     });
 
     function finishStroke() {
@@ -1027,9 +1200,9 @@
       } else {
         activeRect = computeCircleSmartRect(points);
         points = [];
-        sparkles = [];
       }
-      renderOverlay();
+      pulseStartMs = performance.now();
+      startRenderLoop();
       positionCardNearRect(activeRect);
       runCircleAnalysis({ rect: activeRect, action: activeAction });
     }
@@ -1083,7 +1256,7 @@
 
     muteToggleBtn.addEventListener('click', () => {
       speakEnabled = !speakEnabled;
-      muteToggleBtn.textContent = speakEnabled ? '🔊 Voice On' : '🔇 Muted';
+      muteToggleBtn.textContent = speakEnabled ? '🔊 On' : '🔇 Muted';
       if (!speakEnabled) {
         fetch(`${API}/api/audio/stop`, { method: 'POST' }).catch(() => {});
       }
@@ -1093,11 +1266,16 @@
       const toCopy = lastCopyText || lastAnswerText;
       if (!toCopy) return;
       navigator.clipboard?.writeText(toCopy).catch(() => {});
-      copyBtn.textContent = 'Copied!';
-      setTimeout(() => { copyBtn.textContent = copyBtn.dataset.label || 'Copy'; }, 1300);
+      copyBtn.classList.add('icon-btn-copied');
+      copyBtn.textContent = '✓ Copied';
+      setTimeout(() => {
+        copyBtn.classList.remove('icon-btn-copied');
+        copyBtn.textContent = copyBtn.dataset.label || 'Copy';
+      }, 1300);
     });
 
     function closeOverlay(stopAudio) {
+      document.body.classList.remove('overlay-ready');
       if (activeAbort) {
         try { activeAbort.abort(); } catch (_) {}
         activeAbort = null;
@@ -1122,13 +1300,24 @@
         physW = data?.physW || window.innerWidth;
         physH = data?.physH || window.innerHeight;
         drawShape = data?.circleShape === 'circle' ? 'circle' : 'box';
+        document.body.classList.remove('overlay-ready');
         resetState();
         resizeCanvas();
         screenImg.onload = () => {
-          window.sunooOverlay?.circleReadyShow();
+          const reveal = () => {
+            window.sunooOverlay?.circleReadyShow();
+            requestAnimationFrame(() => document.body.classList.add('overlay-ready'));
+          };
+          if (screenImg.decode) {
+            screenImg.decode().then(reveal, reveal);
+          } else {
+            reveal();
+          }
         };
         screenImg.src = data?.imageUrl || `${API}/circle-screen.jpg?t=${Date.now()}`;
       });
+    } else {
+      document.body.classList.add('overlay-ready');
     }
 
     resizeCanvas();
