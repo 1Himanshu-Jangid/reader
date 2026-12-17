@@ -26,7 +26,6 @@ const HOST = '127.0.0.1';
 const TEMP_DIR = path.join(__dirname, 'temp');
 const SCREEN_PATH = path.join(TEMP_DIR, 'screen.png');
 const CROPPED_SCREEN_PATH = path.join(TEMP_DIR, 'screen-cropped.jpg');
-const CIRCLE_SCREEN_PATH = path.join(TEMP_DIR, 'circle-screen.jpg');
 const CIRCLE_CROP_PATH = path.join(TEMP_DIR, 'circle-crop.jpg');
 const HOTKEY_SCRIPT = path.join(__dirname, 'scripts', 'hotkey.ps1');
 const CAPTURE_SCRIPT = path.join(__dirname, 'scripts', 'capture.ps1');
@@ -62,11 +61,6 @@ app.use(express.json({ limit: '5mb' }));
 app.use('/audio', express.static(AUDIO_DIR));
 app.get('/icon.png', (req, res) => {
   res.sendFile(path.join(__dirname, 'assets', 'sunoo.png'));
-});
-app.get('/circle-screen.jpg', (req, res) => {
-  if (!fs.existsSync(CIRCLE_SCREEN_PATH)) return res.status(404).end();
-  res.setHeader('Cache-Control', 'no-store');
-  res.sendFile(CIRCLE_SCREEN_PATH);
 });
 app.get('/circle-crop.jpg', (req, res) => {
   if (!fs.existsSync(CIRCLE_CROP_PATH)) return res.status(404).end();
@@ -129,10 +123,6 @@ function setStatus(phase, message, shortMessage = '') {
   serverEvents.emit('status', payload);
 }
 
-function emitHighlight(rect) {
-  serverEvents.emit('highlight', rect);
-}
-
 function playBeep(freq = 784, durationMs = 75) {
   try {
     const p = spawn(
@@ -172,7 +162,6 @@ function stopNativeAudio() {
     } catch (_) {}
     nativeAudioProc = null;
   }
-  emitHighlight({ visible: false });
   broadcast({ type: 'force_stop' });
   if (wasActive) {
     setStatus('idle', 'Stopped', 'Stopped');
@@ -234,15 +223,14 @@ function notifyAudioQueueEnded(token) {
   }
 }
 
-function playSingleMp3Promise(mp3FileName, timelineEvents = [], { moveStyle = 'smooth', moveMouse = true, emitRect = true } = {}) {
+function playSingleMp3Promise(mp3FileName, timelineEvents = [], { moveStyle = 'smooth', moveMouse = true } = {}) {
   return new Promise((resolve) => {
     const fullPath = path.join(AUDIO_DIR, mp3FileName);
     const args = [
       '-NoProfile', '-Sta', '-ExecutionPolicy', 'Bypass',
       '-File', PLAY_AUDIO_SCRIPT,
       '-AudioPath', fullPath,
-      '-MoveMouse', moveMouse ? '1' : '0',
-      '-EmitRect', emitRect ? '1' : '0'
+      '-MoveMouse', moveMouse ? '1' : '0'
     ];
 
     if (Array.isArray(timelineEvents) && timelineEvents.length > 0) {
@@ -253,22 +241,6 @@ function playSingleMp3Promise(mp3FileName, timelineEvents = [], { moveStyle = 's
 
     const proc = spawn('powershell.exe', args, { windowsHide: true });
     nativeAudioProc = proc;
-
-    let outBuf = '';
-    proc.stdout.on('data', (chunk) => {
-      outBuf += chunk.toString();
-      const lines = outBuf.split(/\r?\n/);
-      outBuf = lines.pop() || '';
-      for (const line of lines) {
-        const t = line.trim();
-        if (t.startsWith('RECT:')) {
-          const parts = t.slice(5).split(',').map(Number);
-          if (parts.length === 4 && parts.every(Number.isFinite)) {
-            emitHighlight({ visible: true, x: parts[0], y: parts[1], w: parts[2], h: parts[3] });
-          }
-        }
-      }
-    });
 
     proc.on('exit', () => {
       if (nativeAudioProc === proc) nativeAudioProc = null;
@@ -361,7 +333,6 @@ async function playBlocksStreamingNatively(blocks, {
   rate = '+5%',
   ocrData = null,
   mouseFollow = true,
-  highlightOverlay = true,
   mouseGranularity = 'word',
   mouseStyle = 'smooth',
   isVerbatim = false
@@ -371,7 +342,7 @@ async function playBlocksStreamingNatively(blocks, {
   isNativePlaying = true;
   isNativePaused = false;
 
-  const trackVisuals = Boolean(mouseFollow || highlightOverlay);
+  const trackVisuals = Boolean(mouseFollow);
   const preparedBlocks = expandBlocksForFastStart(blocks, {
     podcastMode,
     language,
@@ -424,7 +395,6 @@ async function playBlocksStreamingNatively(blocks, {
           token,
           totalExpected: preparedBlocks.length,
           moveMouse: Boolean(mouseFollow),
-          showHighlight: Boolean(highlightOverlay),
           speedRatio: currentSpeedRatio,
           firstItem: { url: first.audio.url, timeline: first.timeline }
         });
@@ -445,8 +415,7 @@ async function playBlocksStreamingNatively(blocks, {
       } else {
         await playSingleMp3Promise(first.audio.fileName, first.timeline, {
           moveStyle: mouseStyle,
-          moveMouse: Boolean(mouseFollow),
-          emitRect: Boolean(highlightOverlay)
+          moveMouse: Boolean(mouseFollow)
         });
 
         for (const p of restPromises) {
@@ -455,8 +424,7 @@ async function playBlocksStreamingNatively(blocks, {
           if (!nextItem || token !== nativePlayToken) break;
           await playSingleMp3Promise(nextItem.audio.fileName, nextItem.timeline, {
             moveStyle: mouseStyle,
-            moveMouse: Boolean(mouseFollow),
-            emitRect: Boolean(highlightOverlay)
+            moveMouse: Boolean(mouseFollow)
           });
         }
 
@@ -468,7 +436,6 @@ async function playBlocksStreamingNatively(blocks, {
       writeLog('Native playback queue error: ' + err.message);
     } finally {
       nativeDoneResolvers.delete(token);
-      emitHighlight({ visible: false });
       if (token === nativePlayToken) {
         isNativePlaying = false;
         isNativePaused = false;
@@ -524,7 +491,6 @@ function startHotkeyListener() {
       } else if (msg === 'USER_SCROLLED') {
         if (isNativePlaying) {
           userScrolledDuringClip = true;
-          emitHighlight({ visible: false });
           if (process.env.SUNOO_EMBEDDED === '1') {
             serverEvents.emit('audio_cmd', { cmd: 'pause_visuals' });
           }
@@ -821,7 +787,7 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
         const playTok = nativePlayToken;
         isNativePlaying = true;
         isNativePaused = false;
-        const trackVisuals = Boolean(cfg.mouseFollow || cfg.highlightOverlay);
+        const trackVisuals = Boolean(cfg.mouseFollow);
         const endWait = new Promise((resolve) => {
           nativeDoneResolvers.set(playTok, resolve);
         });
@@ -860,7 +826,6 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
                   token: playTok,
                   totalExpected: null,
                   moveMouse: Boolean(cfg.mouseFollow),
-                  showHighlight: Boolean(cfg.highlightOverlay),
                   speedRatio: currentSpeedRatio,
                   firstItem: { url: built.audio.url, timeline: built.timeline }
                 });
@@ -907,7 +872,6 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
           serverEvents.emit('audio_cmd', { cmd: 'seal', token: playTok, totalExpected: chunkCounter });
           donePromise = endWait.finally(() => {
             nativeDoneResolvers.delete(playTok);
-            emitHighlight({ visible: false });
             if (playTok === nativePlayToken) {
               isNativePlaying = false;
               isNativePaused = false;
@@ -962,7 +926,6 @@ async function handleScreenTrigger(customCommand = '', { playNatively = false } 
             rate: synthRate,
             ocrData: filteredOcrData,
             mouseFollow: Boolean(cfg.mouseFollow),
-            highlightOverlay: Boolean(cfg.highlightOverlay),
             mouseGranularity: cfg.mouseGranularity || 'word',
             mouseStyle: cfg.mouseStyle || 'smooth',
             isVerbatim
@@ -1318,33 +1281,6 @@ function sendSseEvent(res, event, data) {
   res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
-function cropCircleFallback(rect) {
-  return new Promise((resolve) => {
-    if (!fs.existsSync(CIRCLE_SCREEN_PATH)) return resolve(null);
-    execFile(
-      'powershell.exe',
-      [
-        '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', CROP_SCRIPT,
-        '-InPath', CIRCLE_SCREEN_PATH,
-        '-OutPath', CIRCLE_CROP_PATH,
-        '-X', String(Math.round(rect.x || 0)),
-        '-Y', String(Math.round(rect.y || 0)),
-        '-W', String(Math.round(rect.w || 0)),
-        '-H', String(Math.round(rect.h || 0))
-      ],
-      { windowsHide: true, timeout: 6000 },
-      (err) => {
-        if (err || !fs.existsSync(CIRCLE_CROP_PATH)) return resolve(null);
-        try {
-          resolve(fs.readFileSync(CIRCLE_CROP_PATH).toString('base64'));
-        } catch (_) {
-          resolve(null);
-        }
-      }
-    );
-  });
-}
-
 app.post('/api/circle/analyze', async (req, res) => {
   const body = req.body || {};
   const action = String(body.action || 'answer');
@@ -1385,13 +1321,6 @@ app.post('/api/circle/analyze', async (req, res) => {
 
       if (electronHooks?.cropCircleJpeg) {
         imageBase64 = await electronHooks.cropCircleJpeg(normRect, CIRCLE_CROP_PATH);
-      } else if (Number.isFinite(body.pxW) && Number.isFinite(body.pxH)) {
-        imageBase64 = await cropCircleFallback({
-          x: normRect.normX * body.pxW,
-          y: normRect.normY * body.pxH,
-          w: normRect.normW * body.pxW,
-          h: normRect.normH * body.pxH
-        });
       }
     }
 
@@ -1444,7 +1373,6 @@ app.post('/api/circle/analyze', async (req, res) => {
               token: playTok,
               totalExpected: null,
               moveMouse: false,
-              showHighlight: false,
               speedRatio: currentSpeedRatio,
               firstItem: { url: audio.url, timeline: [] }
             });

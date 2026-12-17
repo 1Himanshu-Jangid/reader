@@ -16,7 +16,6 @@ let rafId = null;
 let timelineIdx = 0;
 let playbackRate = 1.0;
 let moveMouse = true;
-let showHighlight = true;
 
 function stopRaf() {
   if (rafId !== null) {
@@ -54,7 +53,6 @@ function stopAll() {
   preloadedIndex = -1;
   totalExpected = null;
   timelineIdx = 0;
-  window.sunooOverlay.emitHighlight({ visible: false });
 }
 
 function prefetchBlob(idx, token) {
@@ -96,15 +94,6 @@ function tickSync() {
   }
 
   if (latestTarget) {
-    if (showHighlight && latestTarget.bx !== undefined) {
-      window.sunooOverlay.emitHighlight({
-        visible: true,
-        x: latestTarget.bx,
-        y: latestTarget.by,
-        w: latestTarget.bw,
-        h: latestTarget.bh
-      });
-    }
     if (moveMouse && latestTarget.x !== undefined) {
       window.sunooOverlay.emitMouse({ x: latestTarget.x, y: latestTarget.y });
     }
@@ -121,7 +110,6 @@ function advanceFrom(idx, token) {
   if (queue[nextIdx]) {
     playIndex(nextIdx, token);
   } else if (totalExpected !== null && nextIdx >= totalExpected) {
-    window.sunooOverlay.emitHighlight({ visible: false });
     window.sunooOverlay.emitEnded({ token, completed: true });
   }
 }
@@ -183,7 +171,6 @@ window.sunooOverlay.onAudioCmd((msg) => {
     activeToken = msg.token;
     totalExpected = msg.totalExpected ?? null;
     moveMouse = Boolean(msg.moveMouse);
-    showHighlight = Boolean(msg.showHighlight);
     playbackRate = Number(msg.speedRatio) || 1.0;
     queue[0] = msg.firstItem;
     playIndex(0, activeToken);
@@ -222,8 +209,6 @@ window.sunooOverlay.onAudioCmd((msg) => {
     if (preloadedAudio) preloadedAudio.playbackRate = playbackRate;
   } else if (msg.cmd === 'pause_visuals') {
     moveMouse = false;
-    showHighlight = false;
-    window.sunooOverlay.emitHighlight({ visible: false });
   } else if (msg.cmd === 'stop') {
     activeToken++;
     stopAll();

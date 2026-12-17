@@ -168,6 +168,14 @@ function playItemAt(index) {
   transcriptTextEl.textContent = item.text;
   transcriptTextEl.classList.remove('muted');
 
+  if (!item.audioUrl) {
+    audioEl.pause();
+    audioEl.removeAttribute('src');
+    setStatusBadge('idle', 'Text Only');
+    updatePlayerControls();
+    return;
+  }
+
   audioEl.src = item.audioUrl;
   audioEl.playbackRate = Number(playbackRateEl.value) || 1;
   audioEl.play().catch(() => {});

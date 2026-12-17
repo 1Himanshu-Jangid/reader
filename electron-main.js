@@ -15,7 +15,6 @@ const ICON_ICO = path.join(__dirname, 'assets', 'sunoo.ico');
 const ICON_PNG = path.join(__dirname, 'assets', 'sunoo.png');
 const PRELOAD_PATH = path.join(__dirname, 'preload-overlay.js');
 const MOUSE_DAEMON_SCRIPT = path.join(__dirname, 'scripts', 'mouse-daemon.ps1');
-const CIRCLE_SCREEN_PATH = path.join(__dirname, 'temp', 'circle-screen.jpg');
 const APP_URL = 'http://127.0.0.1:4789';
 
 let mainWindow = null;
@@ -442,8 +441,6 @@ ipcMain.on('open-main', () => {
   mainWindow.show();
   mainWindow.focus();
 });
-
-ipcMain.on('audio-highlight', () => {});
 
 ipcMain.on('audio-mouse', (_e, pos) => {
   if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {

@@ -171,32 +171,20 @@ function buildVerbatimTimeline({ wordTimings, ocrData, granularity = 'word' }) {
         events.push({
           tMs: spoken.tMs,
           x: w.lineStartX,
-          y: w.lineY,
-          bx: w.lineBx,
-          by: w.lineBy,
-          bw: w.lineBw,
-          bh: w.lineBh
+          y: w.lineY
         });
       } else if (w.isLineEnd) {
         events.push({
           tMs: spoken.tMs,
           x: w.lineEndX,
-          y: w.lineY,
-          bx: w.lineBx,
-          by: w.lineBy,
-          bw: w.lineBw,
-          bh: w.lineBh
+          y: w.lineY
         });
       }
     } else {
       events.push({
         tMs: spoken.tMs,
         x: w.x,
-        y: w.y,
-        bx: w.bx,
-        by: w.by,
-        bw: w.bw,
-        bh: w.bh
+        y: w.y
       });
     }
 
@@ -300,35 +288,21 @@ function buildAnchoredTimeline({ spokenText = '', wordTimings, startLine, endLin
 
     for (let k = 0; k < linesToVisit.length; k++) {
       const line = linesToVisit[k];
-      const lBx = line.bx ?? line.startX;
-      const lBy = line.by ?? (line.y - 10);
-      const lBw = line.bw ?? Math.max(40, line.endX - line.startX);
-      const lBh = line.bh ?? 22;
-
       const sliceStart = tStart + (k / linesToVisit.length) * tDur;
       const sliceDur = tDur / linesToVisit.length;
 
-      if (granularity === 'line' || sentTokens.size > 0) {
-        // Clean full-line highlight bar with smooth start -> mid -> end mouse glide
+      if (granularity === 'line') {
         events.push({
           tMs: Math.round(sliceStart),
           x: line.startX,
-          y: line.y,
-          bx: lBx,
-          by: lBy,
-          bw: lBw,
-          bh: lBh
+          y: line.y
         });
         if (line.words.length > 2) {
           const mid = line.words[Math.floor(line.words.length / 2)];
           events.push({
             tMs: Math.round(sliceStart + sliceDur * 0.5),
             x: mid.x,
-            y: mid.y,
-            bx: lBx,
-            by: lBy,
-            bw: lBw,
-            bh: lBh
+            y: mid.y
           });
         }
       } else {
@@ -337,11 +311,7 @@ function buildAnchoredTimeline({ spokenText = '', wordTimings, startLine, endLin
           events.push({
             tMs: Math.round(sliceStart + (wi / line.words.length) * sliceDur),
             x: w.x,
-            y: w.y,
-            bx: lBx,
-            by: lBy,
-            bw: lBw,
-            bh: lBh
+            y: w.y
           });
         }
       }
@@ -413,16 +383,11 @@ function analyzeScreenChange(prevLines, nextLines) {
   return { screenChanged: true, hasMore, newLines };
 }
 
-function findNewLinesAfterScroll(prevLines, nextLines) {
-  return analyzeScreenChange(prevLines, nextLines);
-}
-
 module.exports = {
   isIgnoredWindowTitle,
   getContentLines,
   getMainCropRect,
   buildVerbatimTimeline,
   buildAnchoredTimeline,
-  findNewLinesAfterScroll,
   analyzeScreenChange
 };

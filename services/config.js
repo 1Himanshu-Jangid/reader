@@ -21,7 +21,6 @@ const DEFAULTS = {
   mouseFollow: true,
   mouseGranularity: 'word',
   mouseStyle: 'smooth',
-  highlightOverlay: false,
   floatingPill: true,
   autoScrollScreen: true
 };
@@ -116,7 +115,6 @@ function toPublicConfig(cfg) {
     mouseFollow: cfg.mouseFollow,
     mouseGranularity: cfg.mouseGranularity,
     mouseStyle: cfg.mouseStyle,
-    highlightOverlay: cfg.highlightOverlay,
     floatingPill: cfg.floatingPill,
     autoScrollScreen: cfg.autoScrollScreen
   };

@@ -1326,7 +1326,7 @@
             reveal();
           }
         };
-        screenImg.src = data?.imageUrl || `${API}/circle-screen.jpg?t=${Date.now()}`;
+        if (data?.imageUrl) screenImg.src = data.imageUrl;
       });
     } else {
       document.body.classList.add('overlay-ready');

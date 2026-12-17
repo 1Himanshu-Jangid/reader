@@ -3,7 +3,6 @@ param(
     [string]$TimelinePath = "",
     [ValidateSet("smooth","snap")][string]$MoveStyle = "smooth",
     [int]$MoveMouse = 1,
-    [int]$EmitRect = 0,
     [double]$SpeedRatio = 1.0
 )
 
@@ -143,10 +142,6 @@ $syncTimer.add_Tick({
         $script:nextIdx++
         if ($script:nextIdx -lt $timeline.Count -and $timeline[$script:nextIdx].tMs -le ($posMs + 20)) {
             continue
-        }
-        if ($EmitRect -eq 1 -and $null -ne $target.bx) {
-            [Console]::WriteLine("RECT:$($target.bx),$($target.by),$($target.bw),$($target.bh)")
-            [Console]::Out.Flush()
         }
         Move-CursorSmooth ([int]$target.x) ([int]$target.y)
     }

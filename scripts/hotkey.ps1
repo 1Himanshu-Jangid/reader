@@ -37,14 +37,6 @@ public class ShiftListener {
         public long DownTick = 0;
         public long FirstTapUpTick = 0;
         public bool SecondTapCandidate = false;
-
-        public void Reset() {
-            IsDown = false;
-            OtherKeyPressed = false;
-            DownTick = 0;
-            FirstTapUpTick = 0;
-            SecondTapCandidate = false;
-        }
     }
 
     private static int _mode = 0; // 0 = both/any, 1 = right only, 2 = left only
