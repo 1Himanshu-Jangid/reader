@@ -39,13 +39,21 @@
           <span class="pill-dot"></span>
           <span id="hotkeyLabel">Shift × 2</span>
         </div>
-        <button id="readScreenBtn" class="btn btn-primary btn-full">Read Screen Now</button>
-        <button id="circleSearchBtn" class="btn btn-gemini btn-full" type="button">✦ Circle to Search</button>
-        <div class="mini-segmented" id="sidebarShapeSeg" title="Selection tool for Left Shift × 2">
-          <button type="button" class="mini-seg-btn active" data-shape="box">⬜ Box</button>
-          <button type="button" class="mini-seg-btn" data-shape="circle">◯ Circle</button>
+        <button id="readScreenBtn" class="btn btn-primary btn-full">Read Screen</button>
+        <div class="split-search-row">
+          <button id="circleSearchBtn" class="btn btn-secondary btn-full" type="button">Quick Search</button>
+          <div class="mini-segmented" id="sidebarShapeSeg" title="Selection tool for Left Shift × 2">
+            <button type="button" class="mini-seg-btn active" data-shape="box" title="Square Box">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/></svg>
+              <span>Box</span>
+            </button>
+            <button type="button" class="mini-seg-btn" data-shape="circle" title="Circle">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.5"/></svg>
+              <span>Circle</span>
+            </button>
+          </div>
         </div>
-        <p class="sidebar-tip"><kbd>Right Shift</kbd> × 2 Read · <kbd>Left Shift</kbd> × 2 Search</p>
+        <p class="sidebar-tip">Right Shift ×2 Read · Left Shift ×2 Search</p>
       </div>
     </aside>
 

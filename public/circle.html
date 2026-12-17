@@ -53,11 +53,10 @@
       opacity: 0;
       transition: opacity 200ms ease-out;
       box-shadow:
-        inset 0 0 32px rgba(66, 133, 244, 0.48),
-        inset 0 0 74px rgba(155, 114, 203, 0.28),
-        inset 0 0 110px rgba(217, 101, 112, 0.16);
-      border: 2px solid rgba(138, 180, 248, 0.55);
-      animation: auraPulse 2.8s ease-in-out infinite alternate;
+        inset 0 0 28px rgba(66, 133, 244, 0.34),
+        inset 0 0 64px rgba(155, 114, 203, 0.18);
+      border: 1.5px solid rgba(138, 180, 248, 0.36);
+      animation: auraPulse 3s ease-in-out infinite alternate;
     }
 
     body.overlay-ready .gemini-aura {
@@ -67,15 +66,13 @@
     @keyframes auraPulse {
       0% {
         box-shadow:
-          inset 0 0 26px rgba(66, 133, 244, 0.42),
-          inset 0 0 60px rgba(155, 114, 203, 0.24),
-          inset 0 0 90px rgba(52, 168, 83, 0.14);
+          inset 0 0 24px rgba(66, 133, 244, 0.30),
+          inset 0 0 56px rgba(155, 114, 203, 0.16);
       }
       100% {
         box-shadow:
-          inset 0 0 42px rgba(155, 114, 203, 0.54),
-          inset 0 0 84px rgba(217, 101, 112, 0.30),
-          inset 0 0 116px rgba(66, 133, 244, 0.24);
+          inset 0 0 36px rgba(155, 114, 203, 0.38),
+          inset 0 0 72px rgba(66, 133, 244, 0.22);
       }
     }
 
@@ -143,6 +140,9 @@
       padding: 4px 10px;
       font-size: 12px;
       font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       cursor: pointer;
       transition: background 140ms ease, color 140ms ease, transform 100ms ease;
     }
@@ -191,7 +191,7 @@
       font-size: 13px;
     }
 
-    /* Sleek Gemini Answer Card */
+    /* Sleek Clean Answer Card */
     #resultCard {
       position: fixed;
       z-index: 12;
@@ -201,14 +201,13 @@
       max-height: min(620px, calc(100vh - 84px));
       display: none;
       flex-direction: column;
-      border-radius: 22px;
-      background: rgba(255, 255, 255, 0.95);
-      backdrop-filter: blur(28px) saturate(185%);
-      border: 1px solid rgba(66, 133, 244, 0.3);
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.97);
+      backdrop-filter: blur(28px) saturate(180%);
+      border: 1px solid rgba(15, 23, 42, 0.08);
       box-shadow:
-        0 26px 68px rgba(8, 12, 28, 0.42),
-        0 4px 16px rgba(66, 133, 244, 0.12),
-        0 0 0 1px rgba(255, 255, 255, 0.65) inset;
+        0 24px 60px rgba(8, 12, 28, 0.36),
+        0 2px 10px rgba(15, 23, 42, 0.08);
       color: #16181d;
       overflow: hidden;
       resize: both;
@@ -270,12 +269,10 @@
     }
 
     .card-title {
-      font-size: 14.5px;
+      font-size: 14px;
       font-weight: 700;
       letter-spacing: -0.015em;
-      background: linear-gradient(90deg, #1a73e8, #7c3aed, #db2777);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
+      color: #16181d;
       line-height: 1.25;
     }
 
@@ -510,12 +507,21 @@
     <span class="gemini-spark">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="#fff"><path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2L12 2Z"/></svg>
     </span>
-    <span id="hintLabel">Drag a box around anything on screen</span>
+    <span id="hintLabel">Drag box</span>
     <div class="shape-switch" title="Selection tool">
-      <button type="button" class="shape-btn active" data-shape="box">⬜ Box</button>
-      <button type="button" class="shape-btn" data-shape="circle">◯ Circle</button>
+      <button type="button" class="shape-btn active" data-shape="box">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/></svg>
+        <span>Box</span>
+      </button>
+      <button type="button" class="shape-btn" data-shape="circle">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.5"/></svg>
+        <span>Circle</span>
+      </button>
     </div>
-    <button id="muteToggleBtn" class="top-btn" type="button" title="Toggle voice">🔊 On</button>
+    <button id="muteToggleBtn" class="top-btn" type="button" title="Toggle voice">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
+      <span>Voice</span>
+    </button>
     <button id="topCloseBtn" class="top-btn top-close" type="button" title="Close (Esc)">✕</button>
   </div>
 
@@ -531,13 +537,13 @@
       </div>
       <div class="card-actions">
         <button id="copyBtn" class="icon-btn icon-btn-accent" type="button" title="Copy answer">Copy</button>
-        <button id="bgBtn" class="icon-btn" type="button" title="Close overlay & keep listening">↗ Listen</button>
+        <button id="bgBtn" class="icon-btn" type="button" title="Close overlay & keep listening">Listen ↗</button>
         <button id="cardCloseBtn" class="icon-btn" type="button" title="Close & stop (Esc)">✕</button>
       </div>
     </div>
 
     <div class="chips-row" id="chipsRow">
-      <button type="button" class="action-chip active" data-action="answer">⚡ Answer</button>
+      <button type="button" class="action-chip active" data-action="answer">Answer</button>
       <button type="button" class="action-chip" data-action="explain">Explain</button>
       <button type="button" class="action-chip" data-action="solve">Solve (Math / Code)</button>
       <button type="button" class="action-chip" data-action="translate">Hindi</button>
@@ -617,8 +623,8 @@
       shapeBtns.forEach(b => b.classList.toggle('active', b.dataset.shape === drawShape));
       if (!activeRect) {
         hintLabel.textContent = drawShape === 'box'
-          ? 'Drag a box around anything on screen'
-          : 'Circle or scribble around anything on screen';
+          ? 'Drag box'
+          : 'Draw circle';
       }
       if (persist) {
         fetch(`${API}/api/config`, {
@@ -1044,7 +1050,7 @@
       resultCard.classList.add('visible');
       cardStatusSub.textContent = customQuestion ? 'Answering...' : (action === 'solve' ? 'Solving...' : 'Finding answer...');
       answerBody.innerHTML = '<div class="shimmer-wrap"><div class="shimmer-bar w1"></div><div class="shimmer-bar w2"></div><div class="shimmer-bar w3"></div></div>';
-      hintLabel.textContent = 'Select anywhere else for a new search · Esc to close';
+      hintLabel.textContent = 'Draw anywhere for new search';
       circleAskSend.disabled = true;
 
       let accText = '';
@@ -1254,9 +1260,15 @@
       });
     });
 
+    function updateMuteButton() {
+      muteToggleBtn.innerHTML = speakEnabled
+        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg><span>Voice</span>'
+        : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg><span>Muted</span>';
+    }
+
     muteToggleBtn.addEventListener('click', () => {
       speakEnabled = !speakEnabled;
-      muteToggleBtn.textContent = speakEnabled ? '🔊 On' : '🔇 Muted';
+      updateMuteButton();
       if (!speakEnabled) {
         fetch(`${API}/api/audio/stop`, { method: 'POST' }).catch(() => {});
       }
