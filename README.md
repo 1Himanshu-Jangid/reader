@@ -1,23 +1,20 @@
-# Sunoo — AI Screen & PDF Explainer
+# Sunoo — Quick Screen Search (Circle-to-Answer)
 
-A lightweight Windows background assistant that reads whatever is on your screen (**press Shift twice**) or explains full **40+ page PDFs** in simple words without skipping details, spoken aloud in an **Indian English** voice.
+A fast Windows desktop app that lets you press **Left Shift × 2** anywhere, select any box or circle on your screen, and get an instant direct answer, explanation, translation, or copyable math/code solution with natural Indian English and Hindi voices.
 
 ## Features
-- **Works Silently in the Background (`Shift × 2`)**: Press **Shift twice** anywhere on Windows to capture your screen and hear a simple Indian English explanation—no browser window needed. Press **Shift twice** again to stop speaking.
-- **Auto-Starts with Windows**: Run `install-autostart.ps1` (already installed if set up) so Sunoo starts silently on login via `sunoo-silent.vbs`.
-- **Full PDF Explainer**: Open `http://127.0.0.1:4789` (via `start-app.bat`), drop a 40-page PDF, and listen immediately while upcoming pages prefetch in the background.
-- **Indian English Neural Voices**: Powered by Microsoft Edge TTS (`en-IN-NeerjaNeural` & `en-IN-PrabhatNeural`).
-- **Gemini Cloud API**: Fast multimodal screen understanding (`gemini-flash-latest`) and complete explanations.
+- **Left Shift × 2 Anywhere**: Opens a smooth screen overlay with **Box** (default) or **Circle** selection.
+- **Circle-to-Answer Modes**:
+  - **Answer**: Short, direct answer immediately.
+  - **Explain**: Plain-language explanation.
+  - **Solve**: Concise math solution or clean code with 1-click **Copy Answer / Copy Code**.
+  - **Hindi**: Direct Hindi meaning/translation.
+- **Indian Neural Voices**: Microsoft Edge TTS (`en-IN-NeerjaNeural`, `en-IN-PrabhatNeural`, `hi-IN-SwaraNeural`, `hi-IN-MadhurNeural`) with adjustable speed and floating mini-pill.
 
 ## Setup & Run (Windows)
 1. Install dependencies:
    ```cmd
    npm install
    ```
-2. Optional — enable silent auto-start on Windows login:
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File install-autostart.ps1
-   ```
-3. To start silently right now without opening a browser: double-click `sunoo-silent.vbs`.
-   To open the PDF & Settings UI: double-click `start-app.bat` (opens `http://127.0.0.1:4789`).
-4. In **Settings** (`⚙️`), paste your Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey), click **Test**, and **Save Settings**.
+2. Launch Sunoo via `start-app.bat` (or Desktop shortcut installed by `install-autostart.ps1`).
+3. In **Settings**, add your Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey), click **Test**, and **Save API Settings**.

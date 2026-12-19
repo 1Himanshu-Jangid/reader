@@ -12,17 +12,7 @@ let totalExpected = null;
 let currentAudio = null;
 let preloadedAudio = null;
 let preloadedIndex = -1;
-let rafId = null;
-let timelineIdx = 0;
 let playbackRate = 1.0;
-let moveMouse = true;
-
-function stopRaf() {
-  if (rafId !== null) {
-    cancelAnimationFrame(rafId);
-    rafId = null;
-  }
-}
 
 function clearBlobs() {
   for (const [, u] of blobUrls) {
@@ -32,7 +22,6 @@ function clearBlobs() {
 }
 
 function stopAll() {
-  stopRaf();
   if (currentAudio) {
     try {
       currentAudio.pause();
@@ -52,7 +41,6 @@ function stopAll() {
   currentIndex = -1;
   preloadedIndex = -1;
   totalExpected = null;
-  timelineIdx = 0;
 }
 
 function prefetchBlob(idx, token) {
@@ -81,27 +69,6 @@ function preloadNext(idx) {
   preloadedAudio.playbackRate = playbackRate;
 }
 
-function tickSync() {
-  if (!currentAudio || currentAudio.paused) return;
-  const item = queue[currentIndex];
-  const timeline = item?.timeline || [];
-  const posMs = currentAudio.currentTime * 1000;
-
-  let latestTarget = null;
-  while (timelineIdx < timeline.length && timeline[timelineIdx].tMs <= posMs + 25) {
-    latestTarget = timeline[timelineIdx];
-    timelineIdx++;
-  }
-
-  if (latestTarget) {
-    if (moveMouse && latestTarget.x !== undefined) {
-      window.sunooOverlay.emitMouse({ x: latestTarget.x, y: latestTarget.y });
-    }
-  }
-
-  rafId = requestAnimationFrame(tickSync);
-}
-
 function advanceFrom(idx, token) {
   let nextIdx = idx;
   while ((totalExpected === null || nextIdx < totalExpected) && queue[nextIdx] === null) {
@@ -122,7 +89,6 @@ function playIndex(idx, token) {
     return;
   }
 
-  stopRaf();
   if (currentAudio) {
     try { currentAudio.pause(); } catch (_) {}
   }
@@ -133,8 +99,6 @@ function playIndex(idx, token) {
   }
 
   currentIndex = idx;
-  timelineIdx = 0;
-
   if (preloadedAudio && preloadedIndex === idx) {
     currentAudio = preloadedAudio;
     preloadedAudio = null;
@@ -146,7 +110,6 @@ function playIndex(idx, token) {
 
   currentAudio.onended = () => {
     if (token !== activeToken) return;
-    stopRaf();
     advanceFrom(currentIndex + 1, token);
   };
 
@@ -157,7 +120,6 @@ function playIndex(idx, token) {
 
   currentAudio.play().then(() => {
     if (token !== activeToken) return;
-    rafId = requestAnimationFrame(tickSync);
     if (queue[idx + 1]) preloadNext(idx + 1);
   }).catch(() => {
     if (token === activeToken) advanceFrom(idx + 1, token);
@@ -170,7 +132,6 @@ window.sunooOverlay.onAudioCmd((msg) => {
     stopAll();
     activeToken = msg.token;
     totalExpected = msg.totalExpected ?? null;
-    moveMouse = Boolean(msg.moveMouse);
     playbackRate = Number(msg.speedRatio) || 1.0;
     queue[0] = msg.firstItem;
     playIndex(0, activeToken);
@@ -195,20 +156,15 @@ window.sunooOverlay.onAudioCmd((msg) => {
   } else if (msg.cmd === 'pause') {
     if (currentAudio && !currentAudio.paused) {
       currentAudio.pause();
-      stopRaf();
     }
   } else if (msg.cmd === 'resume') {
     if (currentAudio && currentAudio.paused) {
-      currentAudio.play().then(() => {
-        rafId = requestAnimationFrame(tickSync);
-      }).catch(() => {});
+      currentAudio.play().catch(() => {});
     }
   } else if (msg.cmd === 'rate') {
     playbackRate = Math.max(0.5, Math.min(2.5, Number(msg.rate) || 1.0));
     if (currentAudio) currentAudio.playbackRate = playbackRate;
     if (preloadedAudio) preloadedAudio.playbackRate = playbackRate;
-  } else if (msg.cmd === 'pause_visuals') {
-    moveMouse = false;
   } else if (msg.cmd === 'stop') {
     activeToken++;
     stopAll();

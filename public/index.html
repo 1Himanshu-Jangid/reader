@@ -15,18 +15,14 @@
         <div class="app-icon" aria-hidden="true">S</div>
         <div>
           <h1>Sunoo</h1>
-          <p class="subtitle">AI Reader</p>
+          <p class="subtitle">Quick Search</p>
         </div>
       </div>
 
       <nav class="nav" role="tablist">
-        <button class="nav-item tab active" data-tab="screenHomeTab">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-          <span>Screen &amp; Voice</span>
-        </button>
-        <button class="nav-item tab" data-tab="pdfTab">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          <span>PDF Reader</span>
+        <button class="nav-item tab active" data-tab="searchHomeTab">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <span>Search &amp; Voice</span>
         </button>
         <button class="nav-item tab" data-tab="settingsTab" id="openSettingsBtn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -37,30 +33,27 @@
       <div class="sidebar-footer">
         <div id="hotkeyPill" class="pill pill-muted">
           <span class="pill-dot"></span>
-          <span id="hotkeyLabel">Shift × 2</span>
+          <span id="hotkeyLabel">Left Shift × 2</span>
         </div>
-        <button id="readScreenBtn" class="btn btn-primary btn-full">Read Screen</button>
-        <div class="split-search-row">
-          <button id="circleSearchBtn" class="btn btn-secondary btn-full" type="button">Quick Search</button>
-          <div class="mini-segmented" id="sidebarShapeSeg" title="Selection tool for Left Shift × 2">
-            <button type="button" class="mini-seg-btn active" data-shape="box" title="Square Box">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/></svg>
-              <span>Box</span>
-            </button>
-            <button type="button" class="mini-seg-btn" data-shape="circle" title="Circle">
-              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.5"/></svg>
-              <span>Circle</span>
-            </button>
-          </div>
+        <button id="circleSearchBtn" class="btn btn-primary btn-full" type="button">Quick Search</button>
+        <div class="mini-segmented" id="sidebarShapeSeg" title="Selection tool">
+          <button type="button" class="mini-seg-btn active" data-shape="box" title="Square Box">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="11" height="11" rx="2"/></svg>
+            <span>Box</span>
+          </button>
+          <button type="button" class="mini-seg-btn" data-shape="circle" title="Circle">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.5"/></svg>
+            <span>Circle</span>
+          </button>
         </div>
-        <p class="sidebar-tip">Right Shift ×2 Read · Left Shift ×2 Search</p>
+        <p class="sidebar-tip" id="sidebarTip">Press Left Shift × 2 anywhere</p>
       </div>
     </aside>
 
     <!-- Main Desktop Workspace -->
     <main class="workspace">
       <div id="apiKeyBanner" class="banner hidden">
-        <span>Add your Gemini API key in Settings to start reading screens and PDFs.</span>
+        <span>Add your Gemini API key in Settings to start searching.</span>
         <button id="bannerSettingsBtn" class="btn btn-primary btn-sm">Open Settings</button>
       </div>
 
@@ -70,19 +63,13 @@
           <div class="player-info">
             <div class="player-meta-line">
               <span id="statusBadge" class="status-badge status-idle">Ready</span>
-              <h2 id="nowTitle">Press Shift twice anywhere to read your screen</h2>
+              <h2 id="nowTitle">Press Left Shift twice to search anything on screen</h2>
             </div>
-            <p id="nowSubtitle" class="muted">Explains screens and 40+ page PDFs in simple words</p>
+            <p id="nowSubtitle" class="muted">Draw a box or circle for instant answers, math, or code</p>
           </div>
 
           <div class="controls-compact">
-            <button id="prevBtn" class="ctrl-btn" disabled title="Previous">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
-            </button>
             <button id="playPauseBtn" class="play-btn" disabled title="Play / Pause">▶</button>
-            <button id="nextBtn" class="ctrl-btn" disabled title="Next">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
-            </button>
             <button id="stopBtn" class="ctrl-btn" disabled title="Stop">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
             </button>
@@ -106,14 +93,14 @@
           </div>
         </div>
 
-        <details class="transcript-box">
-          <summary>Transcript</summary>
-          <p id="transcriptText" class="transcript-text muted">Spoken explanation will appear here.</p>
+        <details class="transcript-box" open>
+          <summary>Latest Answer</summary>
+          <p id="transcriptText" class="transcript-text muted">Your search answer will appear here.</p>
         </details>
       </section>
 
-      <!-- Tab 1: Screen & Voice (2-Column Desktop Grid) -->
-      <section id="screenHomeTab" class="tab-panel active">
+      <!-- Tab 1: Search & Voice -->
+      <section id="searchHomeTab" class="tab-panel active">
         <div class="desktop-grid">
           <div class="card panel-card">
             <div class="row-between">
@@ -141,7 +128,7 @@
 
           <div class="card panel-card">
             <div class="row-between">
-              <span class="label-title">Reading Speed</span>
+              <span class="label-title">Voice Speed</span>
               <span id="speedValueLabel" class="accent-val">1.05x</span>
             </div>
             <input id="speechSpeedSlider" type="range" min="0.7" max="1.8" step="0.05" value="1.05" />
@@ -149,83 +136,30 @@
             <div class="divider"></div>
 
             <div class="row-between">
-              <span class="label-title">Reading Mode</span>
-              <select id="styleSelect" class="inline-select">
-                <option value="explain_lines">Explain Lines (Simple)</option>
-                <option value="simple">Simple Words</option>
-                <option value="super_simple">Super Simple</option>
-                <option value="verbatim">Exact Words</option>
+              <span class="label-title">Selection Tool</span>
+              <select id="circleShapeHomeSelect" class="inline-select">
+                <option value="box">Square Box</option>
+                <option value="circle">Circle</option>
               </select>
             </div>
 
             <div class="row-between">
-              <div>
-                <div class="list-label">2-Host Podcast</div>
-                <div class="list-sub" id="podcastSubLabel">Neerja &amp; Prabhat discuss together</div>
-              </div>
+              <span class="list-label">Floating Mini-Pill</span>
               <label class="switch">
-                <input id="podcastModeChk" type="checkbox" />
+                <input id="floatingPillHomeChk" type="checkbox" checked />
                 <span class="slider"></span>
               </label>
             </div>
           </div>
         </div>
 
-        <div class="card panel-card">
-          <div class="row-between">
-            <span class="label-title">Screen Instruction (Optional)</span>
-            <label class="muted check-plain">
-              <input id="delayCaptureChk" type="checkbox" checked />
-              <span>2s delay on button click</span>
-            </label>
-          </div>
-          <input id="screenCommandInput" class="clean-input" type="text" placeholder="e.g. Explain this diagram in simple words, or skip code blocks..." />
-          <div id="historyWrap" class="history-wrap hidden">
-            <span class="label-title">Recent Captures</span>
-            <div id="historyList" class="history-list"></div>
-          </div>
+        <div id="historyWrap" class="card panel-card hidden">
+          <span class="label-title">Recent Searches</span>
+          <div id="historyList" class="history-list"></div>
         </div>
       </section>
 
-      <!-- Tab 2: PDF File -->
-      <section id="pdfTab" class="tab-panel">
-        <div class="card panel-card">
-          <div id="dropZone" class="drop-zone">
-            <input id="pdfFileInput" type="file" accept="application/pdf" hidden />
-            <div id="pdfFileLabel">
-              <strong>Choose or Drop a 40+ Page PDF</strong>
-              <p class="muted">Explains every page smoothly in simple words</p>
-            </div>
-          </div>
-
-          <div id="pdfControls" class="pdf-controls hidden">
-            <div class="desktop-grid">
-              <label class="field">
-                <span>Start Page</span>
-                <input id="startPageInput" type="number" min="1" value="1" />
-              </label>
-              <label class="field">
-                <span>Pages Per Chunk</span>
-                <select id="pagesPerChunkSelect">
-                  <option value="1">1 page</option>
-                  <option value="2" selected>2 pages</option>
-                  <option value="3">3 pages</option>
-                </select>
-              </label>
-            </div>
-
-            <label class="field">
-              <span>Custom Instruction (Optional)</span>
-              <input id="pdfCommandInput" type="text" placeholder="e.g. Explain formulas with everyday examples" />
-            </label>
-
-            <button id="startPdfBtn" class="btn btn-primary btn-full">Start Reading PDF</button>
-            <p id="pdfWarning" class="warn-text hidden"></p>
-          </div>
-        </div>
-      </section>
-
-      <!-- Tab 3: Settings (Desktop View, No Cramped Popup) -->
+      <!-- Tab 2: Settings -->
       <section id="settingsTab" class="tab-panel">
         <div class="desktop-grid">
           <div class="card panel-card">
@@ -254,23 +188,12 @@
 
           <div class="card list-card">
             <div class="list-row">
-              <span class="list-label">Full-Screen Shortcut</span>
+              <span class="list-label">Search Shortcut</span>
               <select id="hotkeyModeSelect" class="inline-select">
-                <option value="any">Any Shift × 2</option>
-                <option value="right">Right Shift × 2</option>
                 <option value="left">Left Shift × 2</option>
+                <option value="right">Right Shift × 2</option>
+                <option value="any">Any Shift × 2</option>
               </select>
-            </div>
-
-            <div class="list-row">
-              <div>
-                <div class="list-label">Circle Search (Left Shift × 2)</div>
-                <div class="list-sub">Select anything on screen with Gemini</div>
-              </div>
-              <label class="switch">
-                <input id="circleLeftShiftChk" type="checkbox" checked />
-                <span class="slider"></span>
-              </label>
             </div>
 
             <div class="list-row">
@@ -282,14 +205,6 @@
             </div>
 
             <div class="list-row">
-              <span class="list-label">Auto-Scroll Screen</span>
-              <label class="switch">
-                <input id="autoScrollChk" type="checkbox" checked />
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <div class="list-row">
               <span class="list-label">Floating Mini-Pill</span>
               <label class="switch">
                 <input id="floatingPillChk" type="checkbox" checked />
@@ -298,26 +213,7 @@
             </div>
 
             <div class="list-row">
-              <span class="list-label">Follow with Mouse</span>
-              <label class="switch">
-                <input id="mouseFollowChk" type="checkbox" checked />
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <div class="list-row sub-row" id="mouseSubControls">
-              <select id="mouseGranularitySelect" class="inline-select">
-                <option value="word">Word-by-Word</option>
-                <option value="line">Line-by-Line</option>
-              </select>
-              <select id="mouseStyleSelect" class="inline-select">
-                <option value="smooth">Smooth Glide</option>
-                <option value="snap">Instant Snap</option>
-              </select>
-            </div>
-
-            <div class="list-row">
-              <span class="list-label">Enable Shift × 2</span>
+              <span class="list-label">Enable Shortcut</span>
               <label class="switch">
                 <input id="hotkeyEnabledChk" type="checkbox" checked />
                 <span class="slider"></span>
@@ -337,7 +233,7 @@
 
       <!-- Ask Follow-up -->
       <form id="askForm" class="card ask-bar">
-        <input id="askInput" type="text" placeholder="Ask a follow-up question about what you heard..." />
+        <input id="askInput" type="text" placeholder="Ask a follow-up question about your latest search..." />
         <button id="askBtn" type="submit" class="send-btn" title="Ask">↑</button>
       </form>
     </main>

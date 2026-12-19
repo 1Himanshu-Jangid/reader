@@ -11,18 +11,10 @@ const DEFAULTS = {
   voice: 'en-IN-NeerjaNeural',
   speechSpeed: 1.05,
   speechRate: '+5%',
-  style: 'explain_lines',
-  podcastMode: false,
-  pagesPerChunk: 2,
   hotkeyEnabled: true,
-  hotkeyMode: 'any',
-  circleLeftShift: true,
+  hotkeyMode: 'left',
   circleShape: 'box',
-  mouseFollow: true,
-  mouseGranularity: 'word',
-  mouseStyle: 'smooth',
-  floatingPill: true,
-  autoScrollScreen: true
+  floatingPill: true
 };
 
 function speedToRate(speed) {
@@ -58,6 +50,8 @@ function loadConfig() {
     merged.language = 'hi-IN';
   }
   merged.voice = resolveVoice(merged);
+  merged.circleShape = merged.circleShape === 'circle' ? 'circle' : 'box';
+  merged.hotkeyMode = ['left', 'right', 'any'].includes(merged.hotkeyMode) ? merged.hotkeyMode : 'left';
   if (saved.speechSpeed !== undefined) {
     merged.speechRate = speedToRate(saved.speechSpeed);
   }
@@ -80,15 +74,16 @@ function saveConfig(partial) {
     next.voiceGender = partial.voice.includes('Prabhat') || partial.voice.includes('Madhur') ? 'male' : 'female';
   }
   next.voice = resolveVoice(next);
-  if (partial.circleShape !== undefined) {
-    next.circleShape = partial.circleShape === 'circle' ? 'circle' : 'box';
-  }
+  next.circleShape = next.circleShape === 'circle' ? 'circle' : 'box';
+  next.hotkeyMode = ['left', 'right', 'any'].includes(next.hotkeyMode) ? next.hotkeyMode : 'left';
   if (partial.speechSpeed !== undefined) {
     next.speechSpeed = Math.max(0.65, Math.min(2.0, Number(partial.speechSpeed) || 1.0));
     next.speechRate = speedToRate(next.speechSpeed);
   }
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2), 'utf8');
-  return next;
+  const cleanOut = {};
+  for (const key of Object.keys(DEFAULTS)) cleanOut[key] = next[key];
+  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cleanOut, null, 2), 'utf8');
+  return cleanOut;
 }
 
 function toPublicConfig(cfg) {
@@ -105,18 +100,10 @@ function toPublicConfig(cfg) {
     voice: cfg.voice,
     speechSpeed: cfg.speechSpeed,
     speechRate: cfg.speechRate,
-    style: cfg.style,
-    podcastMode: cfg.podcastMode,
-    pagesPerChunk: cfg.pagesPerChunk,
     hotkeyEnabled: cfg.hotkeyEnabled,
     hotkeyMode: cfg.hotkeyMode,
-    circleLeftShift: cfg.circleLeftShift !== false,
     circleShape: cfg.circleShape === 'circle' ? 'circle' : 'box',
-    mouseFollow: cfg.mouseFollow,
-    mouseGranularity: cfg.mouseGranularity,
-    mouseStyle: cfg.mouseStyle,
-    floatingPill: cfg.floatingPill,
-    autoScrollScreen: cfg.autoScrollScreen
+    floatingPill: cfg.floatingPill
   };
 }
 

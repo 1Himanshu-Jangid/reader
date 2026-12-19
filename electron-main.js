@@ -1,6 +1,5 @@
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
 const { app, BrowserWindow, Tray, Menu, shell, nativeImage, screen, ipcMain, desktopCapturer } = require('electron');
 const { loadConfig } = require('./services/config');
 
@@ -14,39 +13,20 @@ const isHiddenStart = process.argv.includes('--hidden');
 const ICON_ICO = path.join(__dirname, 'assets', 'sunoo.ico');
 const ICON_PNG = path.join(__dirname, 'assets', 'sunoo.png');
 const PRELOAD_PATH = path.join(__dirname, 'preload-overlay.js');
-const MOUSE_DAEMON_SCRIPT = path.join(__dirname, 'scripts', 'mouse-daemon.ps1');
 const APP_URL = 'http://127.0.0.1:4789';
 
 let mainWindow = null;
 let pillWindow = null;
 let audioWindow = null;
 let circleWindow = null;
-let mouseDaemonProc = null;
 let tray = null;
 let isQuitting = false;
 let serverModule = null;
 let pillHideTimer = null;
 let circleShowFallbackTimer = null;
-
-function ensureMouseDaemon() {
-  if (mouseDaemonProc) return;
-  try {
-    mouseDaemonProc = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', MOUSE_DAEMON_SCRIPT],
-      { windowsHide: true }
-    );
-    mouseDaemonProc.on('exit', () => { mouseDaemonProc = null; });
-    mouseDaemonProc.on('error', () => { mouseDaemonProc = null; });
-  } catch (_) {}
-}
-
-function sendMouseCommand(cmd) {
-  ensureMouseDaemon();
-  if (mouseDaemonProc && mouseDaemonProc.stdin && !mouseDaemonProc.killed) {
-    try { mouseDaemonProc.stdin.write(cmd + '\n'); } catch (_) {}
-  }
-}
+let circleCapturedImage = null;
+let circleOpening = false;
+let circleTargetBounds = null;
 
 function createAudioWindow() {
   if (audioWindow && !audioWindow.isDestroyed()) return;
@@ -74,13 +54,13 @@ function createWindow() {
   }
 
   mainWindow = new BrowserWindow({
-    width: 920,
-    height: 620,
-    minWidth: 760,
-    minHeight: 540,
+    width: 900,
+    height: 600,
+    minWidth: 740,
+    minHeight: 520,
     title: 'Sunoo',
     icon: ICON_ICO,
-    backgroundColor: '#f5f5f7',
+    backgroundColor: '#f6f6f8',
     autoHideMenuBar: true,
     show: false,
     webPreferences: {
@@ -113,46 +93,6 @@ function createWindow() {
   });
 }
 
-let lastCapturedImage = null;
-let circleCapturedImage = null;
-let circleOpening = false;
-let circleTargetBounds = null;
-
-async function fastCaptureToFile(outPngPath) {
-  const disp = screen.getPrimaryDisplay();
-  const sf = disp.scaleFactor || 1;
-  const physW = Math.round(disp.size.width * sf);
-  const physH = Math.round(disp.size.height * sf);
-  const sources = await desktopCapturer.getSources({
-    types: ['screen'],
-    thumbnailSize: { width: physW, height: physH }
-  });
-  const src = sources[0];
-  if (!src || src.thumbnail.isEmpty()) return null;
-  lastCapturedImage = src.thumbnail;
-  const pngBuf = src.thumbnail.toPNG();
-  fs.writeFileSync(outPngPath, pngBuf);
-  const sz = src.thumbnail.getSize();
-  return {
-    base64: pngBuf.toString('base64'),
-    width: sz.width,
-    height: sz.height
-  };
-}
-
-function fastCropToJpegBase64(rect) {
-  if (!lastCapturedImage || lastCapturedImage.isEmpty()) return null;
-  const sz = lastCapturedImage.getSize();
-  const cx = Math.max(0, Math.min(rect.x || 0, sz.width - 1));
-  const cy = Math.max(0, Math.min(rect.y || 0, sz.height - 1));
-  const cw = rect.w > 40 ? Math.min(rect.w, sz.width - cx) : sz.width - cx;
-  const ch = rect.h > 40 ? Math.min(rect.h, sz.height - cy) : sz.height - cy;
-  let cropped = lastCapturedImage.crop({ x: cx, y: cy, width: cw, height: ch });
-  if (cw > 1280) {
-    cropped = cropped.resize({ width: 1280, quality: 'good' });
-  }
-  return cropped.toJPEG(78).toString('base64');
-}
 function cropCircleJpeg(normRect, outPath) {
   if (!circleCapturedImage || circleCapturedImage.isEmpty()) return null;
   const sz = circleCapturedImage.getSize();
@@ -280,7 +220,7 @@ async function openCircleOverlay({ fromUi = false } = {}) {
 
     circleShowFallbackTimer = setTimeout(showCircleWindowAtBounds, 300);
   } catch (err) {
-    console.error('Failed to open Circle-to-Search overlay:', err);
+    console.error('Failed to open Circle-to-Answer overlay:', err);
   } finally {
     circleOpening = false;
   }
@@ -350,7 +290,7 @@ function updatePillStatus(st) {
     return;
   }
 
-  const activePhases = ['capturing', 'thinking', 'synthesizing', 'speaking', 'paused'];
+  const activePhases = ['thinking', 'synthesizing', 'speaking', 'paused'];
   if (activePhases.includes(st.phase)) {
     if (pillHideTimer) {
       clearTimeout(pillHideTimer);
@@ -359,21 +299,19 @@ function updatePillStatus(st) {
     createPillWindow();
     fadePillIn(pillWindow);
     pillWindow.webContents.send('pill-status', st);
-  } else {
-    if (pillWindow && !pillWindow.isDestroyed() && pillWindow.isVisible()) {
-      pillWindow.webContents.send('pill-status', st);
-      if (pillHideTimer) clearTimeout(pillHideTimer);
-      pillHideTimer = setTimeout(() => {
-        if (pillWindow && !pillWindow.isDestroyed()) pillWindow.hide();
-      }, 1100);
-    }
+  } else if (pillWindow && !pillWindow.isDestroyed() && pillWindow.isVisible()) {
+    pillWindow.webContents.send('pill-status', st);
+    if (pillHideTimer) clearTimeout(pillHideTimer);
+    pillHideTimer = setTimeout(() => {
+      if (pillWindow && !pillWindow.isDestroyed()) pillWindow.hide();
+    }, 1100);
   }
 }
 
 function createTray() {
   const icon = nativeImage.createFromPath(ICON_PNG).resize({ width: 16, height: 16 });
   tray = new Tray(icon);
-  tray.setToolTip('Sunoo — Press Shift × 2 to read screen');
+  tray.setToolTip('Sunoo — Press Left Shift × 2 for Quick Search');
 
   const contextMenu = Menu.buildFromTemplate([
     {
@@ -389,7 +327,7 @@ function createTray() {
       }
     },
     {
-      label: 'Circle to Search (Left Shift × 2)',
+      label: 'Quick Screen Search (Left Shift × 2)',
       click: () => {
         openCircleOverlay({ fromUi: false });
       }
@@ -397,9 +335,7 @@ function createTray() {
     {
       label: 'Stop Speaking',
       click: () => {
-        if (serverModule?.stopNativeAudio) {
-          serverModule.stopNativeAudio();
-        }
+        serverModule?.stopNativeAudio?.();
       }
     },
     { type: 'separator' },
@@ -407,9 +343,7 @@ function createTray() {
       label: 'Quit Sunoo',
       click: () => {
         isQuitting = true;
-        if (serverModule?.shutdown) {
-          serverModule.shutdown();
-        }
+        serverModule?.shutdown?.();
         app.quit();
       }
     }
@@ -440,12 +374,6 @@ ipcMain.on('open-main', () => {
   mainWindow._showRequested = true;
   mainWindow.show();
   mainWindow.focus();
-});
-
-ipcMain.on('audio-mouse', (_e, pos) => {
-  if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y)) {
-    sendMouseCommand(`MOVE:${Math.round(pos.x)},${Math.round(pos.y)}`);
-  }
 });
 
 ipcMain.on('audio-ended', (_e, payload) => {
@@ -482,19 +410,13 @@ app.on('second-instance', () => {
 });
 
 app.whenReady().then(() => {
-  process.env.SUNOO_NO_TRAY = '1';
   process.env.SUNOO_EMBEDDED = '1';
   serverModule = require('./server.js');
 
   serverModule.readyPromise.then(() => {
     if (serverModule.setElectronHooks) {
-      serverModule.setElectronHooks({
-        captureScreen: fastCaptureToFile,
-        cropJpegBase64: fastCropToJpegBase64,
-        cropCircleJpeg
-      });
+      serverModule.setElectronHooks({ cropCircleJpeg });
     }
-    ensureMouseDaemon();
     createTray();
     createWindow();
     createAudioWindow();
@@ -509,9 +431,6 @@ app.whenReady().then(() => {
     });
     serverModule.serverEvents.on('status', updatePillStatus);
     serverModule.serverEvents.on('audio_cmd', (cmd) => {
-      if (cmd?.cmd === 'start') {
-        sendMouseCommand('RESET');
-      }
       createAudioWindow();
       if (audioWindow && !audioWindow.isDestroyed()) {
         audioWindow.webContents.send('audio-cmd', cmd);
@@ -521,7 +440,7 @@ app.whenReady().then(() => {
     if (isHiddenStart && tray) {
       tray.displayBalloon({
         title: 'Sunoo is running',
-        content: 'Right Shift × 2 to read screen · Left Shift × 2 for Circle to Search.'
+        content: 'Press Left Shift twice anywhere for Quick Screen Search.'
       });
     }
   }).catch((err) => {
@@ -531,11 +450,5 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   isQuitting = true;
-  if (mouseDaemonProc) {
-    try { mouseDaemonProc.kill(); } catch (_) {}
-    mouseDaemonProc = null;
-  }
-  if (serverModule?.shutdown) {
-    serverModule.shutdown();
-  }
+  serverModule?.shutdown?.();
 });
